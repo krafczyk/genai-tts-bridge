@@ -7,5 +7,6 @@ local.properties
 *.jks
 *.keystore
 captures/
+capture-*.zip
 *.apk
 *.aab

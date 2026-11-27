@@ -35,6 +35,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.textfield.TextInputEditText
 import com.google.mlkit.genai.common.DownloadStatus
@@ -50,6 +51,8 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -62,6 +65,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * diagnostics action copies version/voice/status metadata to the clipboard without preview content.
  * Explicit voice-data preparation may download data by selecting the exact offline Android voice
  * on a separate owned connection; it never plays speech or changes the system default.
+ * The explicit share action exports a finalized audio capture through a scoped read-only URI grant.
  * This activity does not register an Android TTS engine.
  */
 class TextToSpeechActivity : ComponentActivity() {
@@ -72,6 +76,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private lateinit var stopButton: Button
   private lateinit var diagnosticsButton: Button
   private lateinit var prepareVoiceButton: Button
+  private lateinit var shareCaptureButton: Button
   private lateinit var statusText: TextView
   private lateinit var selectedVoiceText: TextView
   private lateinit var downloadProgressBar: ProgressBar
@@ -97,6 +102,7 @@ class TextToSpeechActivity : ComponentActivity() {
     stopButton = findViewById(R.id.stop_button)
     diagnosticsButton = findViewById(R.id.diagnostics_button)
     prepareVoiceButton = findViewById(R.id.prepare_voice_button)
+    shareCaptureButton = findViewById(R.id.share_capture_button)
     statusText = findViewById(R.id.status_text)
     selectedVoiceText = findViewById(R.id.selected_voice_text)
     downloadProgressBar = findViewById(R.id.download_progress_bar)
@@ -123,6 +129,7 @@ class TextToSpeechActivity : ComponentActivity() {
     submitButton.setOnClickListener { speakText() }
     diagnosticsButton.setOnClickListener { launchOperation { copyDiagnostics() } }
     prepareVoiceButton.setOnClickListener { launchOperation { prepareSelectedVoice() } }
+    shareCaptureButton.setOnClickListener { launchOperation { shareLatestCapture() } }
     stopButton.setOnClickListener {
       operationJob?.cancel()
       try {
@@ -177,6 +184,8 @@ class TextToSpeechActivity : ComponentActivity() {
         } else {
           statusText.text = getString(R.string.text_synthesis_error, error.code)
         }
+      } catch (_: NoCaptureAvailableException) {
+        statusText.setText(R.string.text_no_capture_available)
       } catch (error: Exception) {
         // SDK exception messages may contain input; expose only the exception type.
         statusText.text = getString(R.string.text_operation_failed, error.javaClass.simpleName)
@@ -456,6 +465,29 @@ class TextToSpeechActivity : ComponentActivity() {
     }
   }
 
+  private suspend fun shareLatestCapture() {
+    statusText.setText(R.string.text_exporting_capture)
+    val archive = withContext(Dispatchers.IO) {
+      val context = currentCoroutineContext()
+      archiveLatestCapture(File(noBackupFilesDir, "captures"), File(cacheDir, "capture-exports")) {
+        context.ensureActive()
+      }
+    }
+    val uri = FileProvider.getUriForFile(this, "$packageName.capture-files", archive)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+      type = "application/zip"
+      putExtra(Intent.EXTRA_STREAM, uri)
+      clipData = ClipData.newRawUri(getString(R.string.share_capture_title), uri)
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    try {
+      startActivity(Intent.createChooser(intent, getString(R.string.share_capture_title)))
+      statusText.setText(R.string.text_capture_export_ready)
+    } catch (_: ActivityNotFoundException) {
+      statusText.setText(R.string.text_share_unavailable)
+    }
+  }
+
   private fun packageVersion(name: String): String = try {
     packageManager.getPackageInfo(name, 0).let {
       "${it.versionName} (${PackageInfoCompat.getLongVersionCode(it)})"
@@ -472,6 +504,7 @@ class TextToSpeechActivity : ComponentActivity() {
     stopButton.isEnabled = busy
     diagnosticsButton.isEnabled = !busy
     prepareVoiceButton.isEnabled = !busy && selectedVoice != null
+    shareCaptureButton.isEnabled = !busy
   }
 
   private fun VoiceInfo.key(): String = "${locale.toLanguageTag()}/$name"

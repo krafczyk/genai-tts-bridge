@@ -26,8 +26,8 @@ android {
     applicationId 'org.genaitts.bridge'
     minSdk 26
     targetSdk 35
-    versionCode 4
-    versionName '0.1.3'
+    versionCode 5
+    versionName '0.1.4'
 
     testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
   }
@@ -68,6 +68,12 @@ def licenseAssets = tasks.register('generateLicenseAssets', Sync) {
 }
 android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/licenseAssets'))
 tasks.named('preBuild').configure { dependsOn licenseAssets }
+
+tasks.withType(Test).configureEach {
+  def testTemp = layout.buildDirectory.dir("tmp/${name}")
+  systemProperty 'java.io.tmpdir', testTemp.get().asFile.absolutePath
+  doFirst { testTemp.get().asFile.mkdirs() }
+}
 
 dependencies {
   implementation 'com.google.mlkit:genai-text-to-speech:1.0.0-alpha1'

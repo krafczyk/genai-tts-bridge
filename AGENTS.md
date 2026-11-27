@@ -38,6 +38,9 @@ platform voice to trigger its documented additional-data download. It must never
 speak or substitute another voice, must retain the connection while polling, and
 must close it on success, failure, cancellation, or timeout. Readiness flags alone
 are not proof of synthesis success.
+Capture sharing must require an explicit user action, include only the fixed
+capture files, and use an app-private cache archive with a read-only FileProvider
+grant. Keep original captures and outcome metadata intact; never auto-upload them.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider

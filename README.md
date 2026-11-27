@@ -16,6 +16,7 @@ Reader. The SDK's internal playback behavior must be resolved first.
 - A checked voice row and an on-screen selected voice/locale label.
 - Preview text retained after synthesis, a Stop button, and an Android TTS settings shortcut.
 - App-private raw audio capture, chunk/status timings, and terminal-result metadata.
+- **Share capture** exports the latest finalized capture as a ZIP through Android's share chooser.
 - A **Copy diagnostics** action for speech-provider versions and independent Android voice discovery.
 - Explicit **Prepare voice data** using Android's exact-voice data-loading API, without playback.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
@@ -27,11 +28,11 @@ integration, and release APK publication are future milestones. See the
 
 ## Requirements
 
-- Supported ML Kit GenAI TTS hardware. The initial target is a **Galaxy S25 Ultra**;
-  compatibility still needs testing on that device.
+- Supported ML Kit GenAI TTS hardware. The device owner confirmed selected-voice
+  preview and offline synthesis on **Galaxy S25 Ultra** (`SM-S938U1`, Android 17 / API 37).
 - Current Google **Speech Recognition & Synthesis** (`com.google.android.tts`).
-- Network access to install voice models. Offline generation is a goal that must
-  be verified after installation; this project has not yet demonstrated it.
+- Network access to install voice models. Offline synthesis after installation
+  was verified by the device owner for the tested voice, with Wi-Fi/mobile data off.
 - Android 8.0 / API 26 minimum for installation. Minimum SDK alone does not imply
   that GenAI voices are available on a device.
 
@@ -73,13 +74,39 @@ no release signing keys or voice models are included.
    the data. Captured audio is not assumed to be WAV or any particular PCM format.
 
 Captures are stored in `no_backup/captures/` inside the application sandbox,
-excluded from Android backup, and never uploaded by application code. They
+excluded from Android backup, and never automatically uploaded. They
 contain spoken audio plus locale, voice, text length, timing, and result data;
 the app does not log or store the source text in diagnostic files. Input remains
 in the text field and may be retained by Android view-state restoration.
 Captures accumulate until you remove them or clear app data; monitor free space
 during extended experiments. Google's SDK/service manages its own models and
 network behavior.
+
+### Share a capture for audio analysis (0.1.4)
+
+1. Use known test text, select the voice, and run **Preview and capture**.
+2. Wait for completion or a terminal error, then tap **Share capture**.
+3. Choose an application to save/send the ZIP, then attach it to the conversation
+   or issue. The archive contains generated speech in `audio.bin`, `events.tsv`,
+   and `metadata.properties`; the source text is not added separately.
+
+The latest finalized capture is chosen by metadata-file modification time, with
+its original outcome preserved. Failed/cancelled captures (including zero-byte
+audio) can be shared as diagnostic evidence. Missing, malformed, or byte-count-
+inconsistent captures are skipped. Other files in the capture folder are excluded.
+The ZIP is created in app-private cache; only the chosen archive gets a temporary
+read grant through Android's share mechanism. Source captures are not modified.
+Previous exports are retained for recipients and Android may evict cached copies.
+Sharing requires a user tap and destination choice; the app performs no upload.
+
+For a reproducible completeness test, use:
+
+> Beginning of the audio test. One, two, three, four, five. The morning was clear
+> and bright. A gentle breeze stirred the leaves. End of the audio test.
+
+Compare the decoded capture with both markers and the full spoken passage.
+Raw audio may not identify its own encoding/rate/channels, so export alone does
+not establish a PCM format or a supported synthesis-only mode.
 
 ### Recovering from error -9
 
@@ -124,10 +151,18 @@ Android can fall back to another engine if the requested Google binding fails,
 so the report labels the requested engine and system default separately. A
 matching name is diagnostic evidence, not proof that synthesis works.
 
-The reporting phone's 0.1.2 diagnostics confirmed that `en-us-x-star02-local`
+The reporting phone's 0.1.2 diagnostics showed that `en-us-x-star02-local`
 exists but has Android's `notInstalled` feature, while ML Kit reports AVAILABLE.
 The other US English star voices also require additional engine data; ordinary
-US English voices are marked installed. The refresh attempt did not resolve it.
+US English voices were marked installed. Preparation in 0.1.3 subsequently timed
+out. The user then switched the preferred TTS engine from Samsung to Google and
+reported successful, better-sounding GenAI previews without another download.
+Offline synthesis also worked with both Wi-Fi and mobile data off.
+
+The earlier probe already reported Google as the system default, so the exact
+effect of switching (engine routing versus service refresh) remains unresolved.
+This result means the missing-data flag cannot be treated as an authoritative
+failure gate in this setup. Successful synthesis is stronger evidence.
 
 ### Prepare the exact Android voice's additional data (0.1.3)
 

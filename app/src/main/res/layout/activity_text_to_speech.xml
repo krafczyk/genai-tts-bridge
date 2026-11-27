@@ -108,6 +108,13 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:text="@string/button_copy_diagnostics" />
+        <Button
+            android:id="@+id/share_capture_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/button_share_capture" />
     </LinearLayout>
 
     <!-- Preview text remains available for voice comparisons. -->

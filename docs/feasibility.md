@@ -28,8 +28,9 @@ playback or establish an audio format. Volume muting, audio-routing tricks, priv
 APIs, and dummy output are not acceptable evidence of supported synthesis-only use.
 
 No Android device was connected during project initialization (`adb devices -l`
-returned no devices). The core synthesis results below remain unverified; a
-subsequent user-reported setup failure is recorded separately below.
+returned no devices). Subsequent device-owner tests confirmed selected GenAI voice
+preview and offline synthesis on the S25 Ultra; remaining audio/playback questions
+are unverified. Setup failures and their reported resolution are recorded below.
 
 The extracted feasibility application also passed `:app:assembleDebug`,
 `:app:testDebugUnitTest` (four tests), and `:app:lintDebug` using the included
@@ -45,13 +46,14 @@ when persistent preferences are added.
 | Question | Status |
 | --- | --- |
 | All eight documented voices available/auditioned | Pending device |
+| Selected GenAI voice preview | Device owner confirmed on S25 Ultra after selecting Google engine |
 | Chunks contain full utterance | Unknown |
 | Container / encoding / byte order | Unknown |
 | Channel count / sample rate | Unknown |
 | Generation speed vs playback | Unknown |
 | Supported playback-disable mechanism | None found in public API; unresolved |
 | Screen-off synthesis | Pending device |
-| Airplane-mode synthesis after installation | Pending device |
+| Airplane-mode synthesis after installation | Device owner confirmed for tested voice, Wi-Fi and mobile data off |
 | Cancellation stops playback and chunk production | Pending device |
 
 ## Reported post-download error -9
@@ -175,6 +177,59 @@ References:
 [Android not-installed voice feature](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine#KEY_FEATURE_NOT_INSTALLED),
 [Google voice-data settings](https://support.google.com/accessibility/android/answer/6006983).
 
+### Reported resolution and offline test
+
+The 0.1.3 preparation attempt returned TIMED_OUT. The follow-up report still
+listed `en-us-x-star02-local` with `not_installed=true`, while SDK status remained
+AVAILABLE. No Google download-progress or network-timeout evidence was recorded;
+TIMED_OUT described the app's readiness wait, not a provider-reported download failure.
+
+The device owner then reported having Samsung selected in TTS settings, switching
+to Google, and obtaining successful GenAI previews in this app without another
+download. The app's explicit voice sounded better than Google's generic settings
+sample. The earlier diagnostic already named Google as the system default, so
+these reports do not distinguish a routing change from reinitialization/service
+refresh. Neither the preparation operation nor the flag itself is established
+as the cause of the eventual success. The existing model download likely worked.
+
+The user subsequently confirmed successful preview in airplane mode and explicitly
+confirmed Wi-Fi was also off. This verifies offline synthesis after installation
+for the tested voice on this S25 Ultra. It does not verify all voices, a background
+service, screen-off behavior, continuous narration, or captured audio completeness.
+
+### Capture sharing build 0.1.4
+
+**Share capture** creates a ZIP of the latest finalized capture's audio.bin,
+events.tsv, and metadata.properties. It preserves failed/cancelled outcomes and
+zero-byte output as evidence; it does not relabel them successful. Captures with
+missing/malformed metadata or inconsistent declared/audio byte counts are skipped.
+Only fixed known filenames are included, source data is preserved, and cancelled
+or failed exports remove the new partial archive. Export is serialized with UI
+operations and uses bounded copy buffers outside the main thread.
+
+Archives remain in app-private cache. A non-exported FileProvider exposes only
+the capture-exports cache subdirectory, and the explicit Android share action
+grants read access only to the selected archive. No upload, writable URI grant,
+public capture directory, or preview-text file is created.
+
+To investigate, generate the known beginning/end-marker passage in the README,
+share its ZIP, and compare the full decoded audio against that passage. Inspect
+chunk byte counts and monotonic timings, determine whether the bytes are framed
+or raw, and establish rate/channels/encoding from supported metadata or independent
+evidence. Raw bytes alone may not establish a unique PCM format. A complete valid
+capture still does not prove SDK playback can be disabled; that API question is
+a separate gate. A public Android synthesizeToFile experiment is a potential
+supported alternative if the ML Kit synthesis API has mandatory playback; it has
+not been implemented or verified here.
+
+Local 0.1.4 verification: assembleDebug, all 36 JVM tests, and lintDebug pass.
+Archive tests cover byte-for-byte contents, fixed-file scope, latest finalized
+selection, zero-byte failed outcomes, malformed/inconsistent capture skipping,
+destination failure, cancellation cleanup, and preservation of prior exports.
+Merged-manifest inspection confirms the non-exported capture FileProvider and
+0.1.4 identity. The Android chooser/recipient flow and the real captured audio
+still require the reporting phone's export; no device capture was analyzed locally.
+
 ## Device protocol
 
 1. Record phone model, Android/build version, Google Speech Recognition & Synthesis
@@ -232,7 +287,8 @@ The files are flushed/closed on normal completion, exceptions, and coroutine
 cancellation. Process death or exhausted storage can leave missing/truncated
 metadata or buffered data; never treat such a capture as complete.
 
-For a debuggable install, export with `run-as` (requires device authorization):
+For phone-only export, use **Share capture** and attach the ZIP as described above.
+For bulk export from a debuggable install, use `run-as` (requires device authorization):
 
 ```bash
 mkdir -p /tmp/opencode/genai-tts-bridge/device-captures
@@ -244,7 +300,7 @@ tar -xf /tmp/opencode/genai-tts-bridge/device-captures/captures.tar \
 ```
 
 Captures contain spoken content. Use non-sensitive text for shareable experiments;
-keep exports out of Git. There is no in-app export or automatic capture pruning.
+keep exports out of Git. There is no automatic source-capture pruning.
 To remove captures without touching provider-managed voice models, clear this
 app's storage in Android settings (also clears this app's other state).
 
