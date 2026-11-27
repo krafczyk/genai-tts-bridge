@@ -37,6 +37,16 @@
         </com.google.android.material.textfield.TextInputLayout>
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/selected_voice_text"
+        android:layout_below="@id/locale_layout"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="8dp"
+        android:text="@string/text_no_voice_selected"
+        android:textStyle="bold" />
+
     <!-- Buttons at the bottom -->
     <Button
         android:id="@+id/submit_button"
@@ -129,10 +139,11 @@
     <!-- ListView fills the middle space -->
     <ListView
         android:id="@+id/voices_list_view"
-        android:layout_below="@id/locale_layout"
+        android:layout_below="@id/selected_voice_text"
         android:layout_above="@id/status_layout"
         android:layout_height="match_parent"
         android:layout_width="match_parent"
+        android:choiceMode="singleChoice"
         android:padding="10dp" />
 
 </RelativeLayout>

@@ -21,6 +21,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.media.AudioAttributes
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
@@ -49,7 +50,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Auditions dynamically discovered ML Kit voices and captures raw SDK output for feasibility tests.
- * Owns one client until destruction, serializes UI operations, and reports failures on screen.
+ * Owns one client at a time, refreshing after model installation or a rejected voice. Serializes
+ * UI operations, preserves exact voice selection across refreshes, and reports failures on screen.
  * Captures remain in app-private, non-backed-up storage; input text is never logged.
  * This activity does not register an Android TTS engine.
  */
@@ -60,6 +62,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private lateinit var queryVoicesButton: Button
   private lateinit var stopButton: Button
   private lateinit var statusText: TextView
+  private lateinit var selectedVoiceText: TextView
   private lateinit var downloadProgressBar: ProgressBar
   private lateinit var localeSpinner: AutoCompleteTextView
   private lateinit var voicesListView: ListView
@@ -68,6 +71,8 @@ class TextToSpeechActivity : ComponentActivity() {
   private var selectedVoice: VoiceInfo? = null
   private var currentLocale: Locale = Locale.US
   private var operationJob: Job? = null
+  private var clientRefreshNeeded = false
+  private val rejectedVoices = mutableSetOf<String>()
 
   /** Initializes the sample-derived UI and an exact-voice client; no model download starts here. */
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,6 +83,7 @@ class TextToSpeechActivity : ComponentActivity() {
     queryVoicesButton = findViewById(R.id.query_voices_button)
     stopButton = findViewById(R.id.stop_button)
     statusText = findViewById(R.id.status_text)
+    selectedVoiceText = findViewById(R.id.selected_voice_text)
     downloadProgressBar = findViewById(R.id.download_progress_bar)
     localeSpinner = findViewById(R.id.locale_spinner)
     voicesListView = findViewById(R.id.voices_list_view)
@@ -87,14 +93,14 @@ class TextToSpeechActivity : ComponentActivity() {
     )
     localeSpinner.setAdapter(localeAdapter)
     if (savedInstanceState == null) localeSpinner.setText(getString(R.string.hint_locale), false)
-    adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList<String>())
+    adapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, ArrayList<String>())
     voicesListView.adapter = adapter
     speechSynthesizer = SpeechSynthesis.getClient(
       speechSynthesizerOptions(Locale.US) { setVoiceFallbackEnabled(false) }
     )
     voicesListView.setOnItemClickListener { _, _, position, _ ->
       voicesList.getOrNull(position)?.let { voice ->
-        selectedVoice = voice
+        selectVoice(voice)
         launchOperation { checkFeatureStatusAndDownload(voice) }
       }
     }
@@ -134,7 +140,7 @@ class TextToSpeechActivity : ComponentActivity() {
   }
 
   private fun launchOperation(block: suspend () -> Unit) {
-    if (operationJob?.isActive == true) return
+    if (operationJob?.isCompleted == false) return
     setBusy(true)
     operationJob = lifecycleScope.launch {
       try {
@@ -143,7 +149,16 @@ class TextToSpeechActivity : ComponentActivity() {
         statusText.setText(R.string.text_stopped)
         throw cancelled
       } catch (error: SynthesisFailure) {
-        statusText.text = getString(R.string.text_synthesis_error, error.code)
+        if (error.code == TextToSpeech.ERROR_NOT_INSTALLED_YET) {
+          rejectedVoices.add(error.voice.key())
+          clientRefreshNeeded = true
+          updateVoiceLabel(error.voice, getString(R.string.model_rejected))
+          statusText.text = getString(
+            R.string.text_voice_data_missing, error.voice.name, error.voice.locale.toLanguageTag(),
+          )
+        } else {
+          statusText.text = getString(R.string.text_synthesis_error, error.code)
+        }
       } catch (error: Exception) {
         // SDK exception messages may contain input; expose only the exception type.
         statusText.text = getString(R.string.text_operation_failed, error.javaClass.simpleName)
@@ -164,18 +179,58 @@ class TextToSpeechActivity : ComponentActivity() {
       statusText.setText(R.string.text_invalid_locale)
       return
     }
-    selectedVoice = null
+    refreshVoiceList(locale, selectedVoice?.key())
+    statusText.text = if (voicesList.isEmpty()) getString(R.string.text_no_voices)
+      else getString(R.string.text_found_voices, voicesList.size, locale.toLanguageTag())
+  }
+
+  private suspend fun refreshVoiceList(
+    locale: Locale,
+    selectedKey: String?,
+    reconnect: Boolean = clientRefreshNeeded,
+  ) {
+    selectVoice(null)
     voicesList = emptyList()
     adapter.clear()
+    if (reconnect) {
+      // Voice discovery is cached per client. Refresh only after installation or a rejected voice.
+      speechSynthesizer.close()
+      speechSynthesizer = SpeechSynthesis.getClient(
+        speechSynthesizerOptions(locale) { setVoiceFallbackEnabled(false) }
+      )
+      clientRefreshNeeded = false
+    }
     val (voices, labels) = withContext(Dispatchers.IO) {
       val found = speechSynthesizer.getSupportedVoices(locale)
-      found to found.map { "${it.name} · ${statusLabel(speechSynthesizer.checkStatus(it))}" }
+      found to found.map {
+        val status = speechSynthesizer.checkStatus(it)
+        val label = if (it.key() in rejectedVoices) getString(R.string.model_rejected)
+          else statusLabel(status)
+        "${it.name} · $label"
+      }
     }
     currentLocale = locale
     voicesList = voices
     adapter.addAll(labels)
-    statusText.text = if (voices.isEmpty()) getString(R.string.text_no_voices)
-      else getString(R.string.text_found_voices, voices.size, locale.toLanguageTag())
+    selectVoice(voices.firstOrNull { it.key() == selectedKey })
+  }
+
+  private fun selectVoice(voice: VoiceInfo?) {
+    selectedVoice = voice
+    selectedVoiceText.text = if (voice == null) getString(R.string.text_no_voice_selected)
+      else getString(R.string.text_selected_voice, voice.name, voice.locale.toLanguageTag())
+    voicesListView.clearChoices()
+    val position = voicesList.indexOfFirst { it.key() == voice?.key() }
+    if (position >= 0) voicesListView.setItemChecked(position, true)
+  }
+
+  private fun updateVoiceLabel(voice: VoiceInfo, label: String) {
+    val position = voicesList.indexOfFirst { it.key() == voice.key() }
+    if (position >= 0) {
+      adapter.remove(adapter.getItem(position))
+      adapter.insert("${voice.name} · $label", position)
+      selectVoice(selectedVoice)
+    }
   }
 
   private fun speakText() {
@@ -186,12 +241,20 @@ class TextToSpeechActivity : ComponentActivity() {
       return
     }
     launchOperation {
-      if (withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(voice) } != FeatureStatus.AVAILABLE) {
+      if (clientRefreshNeeded) refreshVoiceList(currentLocale, voice.key())
+      val refreshedVoice = selectedVoice
+      if (refreshedVoice == null || refreshedVoice.key() != voice.key()) {
+        statusText.setText(R.string.text_voice_missing_after_refresh)
+        return@launchOperation
+      }
+      if (withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(refreshedVoice) } != FeatureStatus.AVAILABLE) {
         statusText.setText(R.string.text_voice_not_ready)
         return@launchOperation
       }
       statusText.setText(R.string.text_capturing)
-      val directory = performSynthesis(text, voice)
+      val directory = performSynthesis(text, refreshedVoice)
+      rejectedVoices.remove(refreshedVoice.key())
+      updateVoiceLabel(refreshedVoice, statusLabel(FeatureStatus.AVAILABLE))
       statusText.text = getString(R.string.text_capture_saved, directory.name)
     }
   }
@@ -208,7 +271,8 @@ class TextToSpeechActivity : ComponentActivity() {
     val captureRoot = File(noBackupFilesDir, "captures")
     check(captureRoot.isDirectory || captureRoot.mkdirs())
     val directory = java.nio.file.Files.createTempDirectory(captureRoot.toPath(), "capture-").toFile()
-    AudioCapture(directory, currentLocale.toLanguageTag(), voice.name, text.length).use { capture ->
+    AudioCapture(directory, voice.locale.toLanguageTag(), voice.name, text.length).use { capture ->
+      capture.status("PREFLIGHT_MODEL_AVAILABLE")
       var done = false
       try {
         speechSynthesizer.synthesize(request).collect { response ->
@@ -221,7 +285,7 @@ class TextToSpeechActivity : ComponentActivity() {
             is SpeechSynthesizerResponse.Error -> {
               capture.status("SDK_ERROR_${response.errorCode}")
               capture.outcome = "sdk_error_${response.errorCode}"
-              throw SynthesisFailure(response.errorCode)
+              throw SynthesisFailure(response.errorCode, voice)
             }
           }
         }
@@ -241,13 +305,23 @@ class TextToSpeechActivity : ComponentActivity() {
   }
 
   private suspend fun checkFeatureStatusAndDownload(voice: VoiceInfo) {
-    when (withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(voice) }) {
-      FeatureStatus.AVAILABLE -> statusText.text = getString(R.string.text_voice_ready, voice.name)
-      FeatureStatus.DOWNLOADABLE, FeatureStatus.DOWNLOADING -> {
+    if (clientRefreshNeeded) refreshVoiceList(currentLocale, voice.key())
+    val refreshedVoice = selectedVoice
+    if (refreshedVoice == null || refreshedVoice.key() != voice.key()) {
+      statusText.setText(R.string.text_voice_missing_after_refresh)
+      return
+    }
+    val status = withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(refreshedVoice) }
+    when {
+      status == FeatureStatus.AVAILABLE && refreshedVoice.key() !in rejectedVoices ->
+        statusText.text = getString(R.string.text_voice_ready, refreshedVoice.name)
+      status == FeatureStatus.DOWNLOADABLE || status == FeatureStatus.DOWNLOADING ||
+        (status == FeatureStatus.AVAILABLE && refreshedVoice.key() in rejectedVoices) -> {
         downloadProgressBar.visibility = View.VISIBLE
         downloadProgressBar.isIndeterminate = true
         var total = 0L
-        speechSynthesizer.download(voice).collect { status ->
+        var completed = false
+        speechSynthesizer.download(refreshedVoice).collect { status ->
           when (status) {
             is DownloadStatus.DownloadStarted -> {
               total = status.bytesToDownload
@@ -262,14 +336,25 @@ class TextToSpeechActivity : ComponentActivity() {
             }
             is DownloadStatus.DownloadFailed -> throw IllegalStateException("Model download failed")
             is DownloadStatus.DownloadCompleted -> {
-              statusText.text = getString(R.string.text_voice_ready, voice.name)
-              val position = voicesList.indexOf(voice)
-              if (position >= 0) {
-                adapter.remove(adapter.getItem(position))
-                adapter.insert("${voice.name} · ${statusLabel(FeatureStatus.AVAILABLE)}", position)
-              }
+              completed = true
             }
           }
+        }
+        if (!completed) {
+          statusText.setText(R.string.text_download_incomplete)
+          return
+        }
+        // Finish collecting the download before replacing its owning client.
+        refreshVoiceList(currentLocale, refreshedVoice.key(), reconnect = true)
+        val installedVoice = selectedVoice
+        if (installedVoice == null) {
+          statusText.setText(R.string.text_voice_missing_after_refresh)
+        } else if (withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(installedVoice) } == FeatureStatus.AVAILABLE) {
+          rejectedVoices.remove(installedVoice.key())
+          updateVoiceLabel(installedVoice, statusLabel(FeatureStatus.AVAILABLE))
+          statusText.text = getString(R.string.text_voice_ready, installedVoice.name)
+        } else {
+          statusText.setText(R.string.text_download_not_ready)
         }
       }
       else -> statusText.setText(R.string.text_voice_unavailable_status)
@@ -291,5 +376,8 @@ class TextToSpeechActivity : ComponentActivity() {
     stopButton.isEnabled = busy
   }
 
-  private class SynthesisFailure(val code: Int) : IllegalStateException("SDK error $code")
+  private fun VoiceInfo.key(): String = "${locale.toLanguageTag()}/$name"
+
+  private class SynthesisFailure(val code: Int, val voice: VoiceInfo) :
+    IllegalStateException("SDK error $code")
 }

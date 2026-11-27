@@ -13,6 +13,7 @@ Reader. The SDK's internal playback behavior must be resolved first.
 - Google's TTS quickstart, extracted into a standalone Kotlin/Groovy Gradle project.
 - Locale selection, dynamic voice discovery, and model availability/downloads.
 - Exact-voice selection with automatic fallback disabled.
+- A checked voice row and an on-screen selected voice/locale label.
 - Preview text retained after synthesis, a Stop button, and an Android TTS settings shortcut.
 - App-private raw audio capture, chunk/status timings, and terminal-result metadata.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
@@ -61,7 +62,8 @@ no release signing keys or voice models are included.
 
 1. Open **GenAI TTS Bridge** and query a locale, such as `en-US`.
 2. Select a voice. Downloadable voices start downloading when selected.
-3. Wait for **Voice ready**, enter non-sensitive preview text, and tap
+3. Wait for **SDK reports model installed**, confirm the selected voice/locale
+   shown above the list, enter non-sensitive preview text, and tap
    **Preview and capture**. The SDK may play speech itself.
 4. Tap **Stop** to cancel. Interrupted or failed captures are retained as partial
    evidence. The screen is not forced to remain awake.
@@ -76,6 +78,30 @@ in the text field and may be retained by Android view-state restoration.
 Captures accumulate until you remove them or clear app data; monitor free space
 during extended experiments. Google's SDK/service manages its own models and
 network behavior.
+
+### Recovering from error -9
+
+`-9` is Android's `ERROR_NOT_INSTALLED_YET`: voice data is not usable by the
+speech engine. It can occur even after ML Kit's model status reports available;
+an Installed label is the SDK's report, not proof that speech will work.
+
+- Update **Speech Recognition & Synthesis from Google** through Google Play and
+  keep the device online while setting up the model.
+- In version 0.1.0, fully close/reopen the bridge, query the locale, explicitly
+  select the desired voice, and retry. This refreshes the SDK connection; it is
+  a troubleshooting step, not a verified provider fix.
+- Version 0.1.1 refreshes the SDK connection and rediscovers voices after a
+  completed download, then checks the exact selected voice's status again.
+  Error -9 marks that voice as rejected and explains the recovery path. Querying
+  or previewing after the error refreshes the client. Reselecting the rejected
+  voice explicitly requests model setup again, even if status says installed.
+- The same voice and concrete locale are retained across refreshes. If that voice
+  disappears, no replacement is chosen automatically. Downloads that end without
+  a completion event, or leave an unavailable voice, are not reported as ready.
+
+If -9 persists, report the selected voice/locale shown on screen, Android version,
+and Google's speech app version. The post-download recovery still needs device
+confirmation; this error alone does not establish that the bridge is infeasible.
 
 ## Feasibility gate
 

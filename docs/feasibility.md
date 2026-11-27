@@ -28,7 +28,8 @@ playback or establish an audio format. Volume muting, audio-routing tricks, priv
 APIs, and dummy output are not acceptable evidence of supported synthesis-only use.
 
 No Android device was connected during project initialization (`adb devices -l`
-returned no devices). Every runtime result below remains unverified.
+returned no devices). The core synthesis results below remain unverified; a
+subsequent user-reported setup failure is recorded separately below.
 
 The extracted feasibility application also passed `:app:assembleDebug`,
 `:app:testDebugUnitTest` (four tests), and `:app:lintDebug` using the included
@@ -52,6 +53,41 @@ when persistent preferences are added.
 | Screen-off synthesis | Pending device |
 | Airplane-mode synthesis after installation | Pending device |
 | Cancellation stops playback and chunk production | Pending device |
+
+## Reported post-download error -9
+
+A user reported selecting what they believed was `star02`, seeing a download
+progress bar followed by readiness, then seeing all voices marked installed.
+Preview failed with `Synthesis failed with SDK error -9`. The original UI did
+not identify the selected voice clearly. The exact locale, phone/Android build,
+Google speech app version, and capture files have not yet been supplied.
+
+The application only invoked synthesis after `checkStatus(voice)` returned
+AVAILABLE. Android defines -9 as `ERROR_NOT_INSTALLED_YET` (unfinished voice-data
+download). Inspection of the pinned SDK also shows a path that returns this code
+when its model-management API and the Android Google TTS engine's exact voice
+list do not agree, with fallback disabled. Thus the error does not prove that
+the user skipped model installation. Its device-specific cause is unresolved.
+
+Version 0.1.1 adds a selected voice/locale label and checked list row. After a
+completed download, the activity finishes collecting that flow, replaces its
+owned SDK client using public close/getClient calls, rediscovers voices, retains
+the exact voice/locale, and rechecks status. It does not claim readiness from a
+download event alone or silently substitute a different voice. An error -9 marks
+the voice as rejected; reselecting it explicitly retries the public download
+operation even if the SDK still reports AVAILABLE. Query/preview after rejection
+also refresh the connection. No synthesis is retried automatically.
+
+These changes improve setup recovery and diagnosis. Clearing stale state is a
+hypothesis, not a confirmed fix for the provider's -9 result. Retest the same
+voice/locale on the reporting device; if it still fails, collect the Google
+speech app version and the failed capture's metadata/events before changing SDK
+or voice-matching behavior. Do not enable fallback just to make the error vanish.
+
+The 0.1.1 debug APK builds locally, all four existing capture tests pass, and
+`:app:lintDebug` passes. These checks do not exercise the provider's download or
+voice-registration behavior. No device was connected for verification of the
+new recovery flow or selection UI.
 
 ## Device protocol
 
@@ -99,6 +135,8 @@ Each request creates `no_backup/captures/capture-<random>/` with:
 - `events.tsv`: `elapsed_ns`, `event`, and `bytes`. Event times are monotonic
   collector-arrival times; disk I/O, dispatch, and consumer backpressure can
   affect them. They are not internal model-inference timestamps.
+  Version 0.1.1 records `PREFLIGHT_MODEL_AVAILABLE` before invoking synthesis so
+  an eventual SDK error can be compared with the successful readiness check.
 - `metadata.properties`: locale, voice, text length, byte/chunk totals, elapsed
   time, SDK version, and outcome. Audio format fields are explicitly unknown.
 
