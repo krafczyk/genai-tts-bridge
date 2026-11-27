@@ -59,8 +59,11 @@ when persistent preferences are added.
 A user reported selecting what they believed was `star02`, seeing a download
 progress bar followed by readiness, then seeing all voices marked installed.
 Preview failed with `Synthesis failed with SDK error -9`. The original UI did
-not identify the selected voice clearly. The exact locale, phone/Android build,
-Google speech app version, and capture files have not yet been supplied.
+not identify the selected voice clearly. A subsequent screenshot of 0.1.1
+confirmed `en-us-x-star02` with locale `en-US`, a selected row, SDK-installed
+labels on other visible voices, and the same -9 rejection. The recovery attempt
+therefore did not establish a fix. The phone/Android build, Google speech app
+version, and capture files have not yet been supplied.
 
 The application only invoked synthesis after `checkStatus(voice)` returned
 AVAILABLE. Android defines -9 as `ERROR_NOT_INSTALLED_YET` (unfinished voice-data
@@ -88,6 +91,36 @@ The 0.1.1 debug APK builds locally, all four existing capture tests pass, and
 `:app:lintDebug` passes. These checks do not exercise the provider's download or
 voice-registration behavior. No device was connected for verification of the
 new recovery flow or selection UI.
+
+### Diagnostic build 0.1.2
+
+The next investigation step is an explicit **Copy diagnostics** action. It
+records version/device/selected-voice metadata and SDK model readiness, then
+independently inspects Android's public TTS service/voice catalogs. The probe
+requests Google explicitly, never synthesizes or sets a voice, and closes its
+own connection on every outcome. Preview text/audio and provider exception
+messages are excluded; only a user tap copies the report to the clipboard.
+
+The report records the requested engine and system default separately, since
+Android may fall back on a failed Google binding. An unreadable catalog remains
+unknown. It reports full names, locales, network requirements, and Android's
+not-installed flag for relevant voices. A name-only comparison strips just a
+terminal `-local` to mirror the pinned SDK's lookup, for diagnosis only; neither
+name matching nor SDK AVAILABLE implies synthesis success. The probe is a fresh
+independent connection and cannot inspect the SDK's private cached connection.
+
+Expected evidence: whether Google is registered, which provider version is
+installed, and whether the failed voice appears in the independent Android
+catalog. A missing voice supports investigating registration/provider rollout;
+a present voice means the cached SDK path and actual synthesis callback still
+need investigation. No diagnosis is inferred before collecting the report.
+
+Local verification: the debug APK builds; all 16 JVM tests pass, including
+diagnostic matching/unknown-catalog formatting and probe success, exception,
+timeout, cancellation, caller-timeout, and cleanup-failure cases. Android lint
+passes with non-blocking dependency/backup-policy recommendations. Tests use
+fake engine probes and virtual coroutine time; the real platform probe, clipboard
+action, and provider response still need verification on the reporting phone.
 
 ## Device protocol
 

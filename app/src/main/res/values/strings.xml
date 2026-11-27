@@ -24,6 +24,10 @@
     <string name="button_query_voices">Query voices</string>
     <string name="button_stop">Stop</string>
     <string name="button_tts_settings">Android TTS settings</string>
+    <string name="button_copy_diagnostics">Copy diagnostics</string>
+    <string name="diagnostics_clipboard_label">GenAI TTS Bridge diagnostics</string>
+    <string name="text_collecting_diagnostics">Reading speech-provider versions and voice catalogs…</string>
+    <string name="text_diagnostics_copied">Diagnostics copied. Paste the report into your bug report or conversation. It contains device/version/voice metadata, without preview text or audio.</string>
     <string name="text_idle">Milestone 0: query voices, select one to install, then preview. No system TTS engine yet. Captures are stored privately on this device.</string>
     <string name="text_found_voices">Voices found for %2$s: %1$d. Select a voice to check or download its model.</string>
     <string name="text_no_voices">No voices found. Check device support, locale, and the installed Google Speech Recognition &amp; Synthesis app.</string>
@@ -37,7 +41,7 @@
     <string name="text_settings_unavailable">Android TTS settings are not available on this device.</string>
     <string name="text_operation_failed">Operation failed (%1$s). Any partial capture is retained.</string>
     <string name="text_synthesis_error">Synthesis failed with SDK error %1$d. Any partial capture is retained.</string>
-    <string name="text_voice_data_missing">Google could not use %1$s (%2$s): voice data is unavailable (-9), despite the SDK readiness check. Update Google Speech Recognition &amp; Synthesis, then Query voices and reselect this voice to retry setup. Any partial capture is retained.</string>
+    <string name="text_voice_data_missing">Google rejected %1$s (%2$s) with -9 despite SDK model availability. Tap Copy diagnostics and share the report. Any partial capture is retained.</string>
     <string name="text_no_voice_selected">Selected voice: none</string>
     <string name="text_selected_voice">Selected voice: %1$s · %2$s</string>
     <string name="text_voice_missing_after_refresh">The selected voice is no longer listed. Select an available voice explicitly.</string>

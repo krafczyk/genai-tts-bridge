@@ -16,6 +16,7 @@ Reader. The SDK's internal playback behavior must be resolved first.
 - A checked voice row and an on-screen selected voice/locale label.
 - Preview text retained after synthesis, a Stop button, and an Android TTS settings shortcut.
 - App-private raw audio capture, chunk/status timings, and terminal-result metadata.
+- A **Copy diagnostics** action for speech-provider versions and independent Android voice discovery.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
 
 The original recognition, translation, and earcon demos have been removed.
@@ -100,8 +101,30 @@ an Installed label is the SDK's report, not proof that speech will work.
   a completion event, or leave an unavailable voice, are not reported as ready.
 
 If -9 persists, report the selected voice/locale shown on screen, Android version,
-and Google's speech app version. The post-download recovery still needs device
-confirmation; this error alone does not establish that the bridge is infeasible.
+and Google's speech app version. Version 0.1.2 provides **Copy diagnostics** next
+to Android TTS settings: select the failing voice, reproduce the error, tap the
+button, and paste the clipboard report into the conversation or issue.
+
+The report contains app/SDK/provider/Android versions, phone manufacturer/model,
+selected voice/locale, the current SDK model status, and the last synthesis error
+for that voice in this activity session. It independently requests a read-only
+connection to Google's Android speech engine and lists registered engine packages,
+the system default, and same-language/star voice identifiers with network and
+not-installed flags. It includes neither preview text nor audio, and is copied
+only when you tap the button; no diagnostic upload is performed.
+
+The probe never speaks, sets a voice, changes your default engine, or installs
+anything. Its connection is closed after success, failure, timeout, Stop, or
+activity destruction. Ten-second coroutine deadlines cover SDK readiness and
+probe initialization; blocking platform calls may finish later. Unknown voice
+catalogs are reported as unknown rather than mistaken for an empty catalog.
+Android can fall back to another engine if the requested Google binding fails,
+so the report labels the requested engine and system default separately. A
+matching name is diagnostic evidence, not proof that synthesis works.
+
+The reported `en-us-x-star02` / `en-US` failure persisted in 0.1.1. The refresh
+attempt has not been established as a fix; the next step is comparing model
+availability with the independent engine catalog using this report.
 
 ## Feasibility gate
 

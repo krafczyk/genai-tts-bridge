@@ -29,7 +29,10 @@ requires supported real hardware; emulator/build success is not device evidence.
 Do not record preview text in logs or diagnostics. Keep captures app-private and
 exclude captures and credentials from Git. No credentials are needed for tests.
 Only an activity owns the current SDK client; concurrent synthesis must be
-prevented and stop/destroy must cancel it. Shared worktrees require scoped staging.
+prevented and stop/destroy must cancel it. The read-only diagnostic probe owns a
+separate Android TTS connection, must always close it, and exports only text-free
+version/voice metadata after an explicit clipboard action. Shared worktrees
+require scoped staging.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider
@@ -39,7 +42,8 @@ and disposition. P0/P1 block completion; P2/P3 are non-blocking unless promoted.
 
 ## Verification and shipping
 
-Use focused JVM tests for capture correctness, then `:app:assembleDebug`,
+Use focused JVM tests for capture correctness and diagnostic failure/cancellation
+cleanup, then `:app:assembleDebug`,
 `:app:testDebugUnitTest`, and `:app:lintDebug` for closeout. Record unavailable
 hardware checks honestly in `docs/feasibility.md`. Do not claim offline or
 screen-off support before device verification. Remote shipping needs an explicit

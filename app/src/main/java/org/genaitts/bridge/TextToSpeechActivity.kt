@@ -18,8 +18,12 @@
 package org.genaitts.bridge
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.view.View
@@ -30,6 +34,7 @@ import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.textfield.TextInputEditText
 import com.google.mlkit.genai.common.DownloadStatus
@@ -47,12 +52,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Auditions dynamically discovered ML Kit voices and captures raw SDK output for feasibility tests.
  * Owns one client at a time, refreshing after model installation or a rejected voice. Serializes
  * UI operations, preserves exact voice selection across refreshes, and reports failures on screen.
- * Captures remain in app-private, non-backed-up storage; input text is never logged.
+ * Captures remain in app-private, non-backed-up storage; input text is never logged. An explicit
+ * diagnostics action copies version/voice/status metadata to the clipboard without preview content.
  * This activity does not register an Android TTS engine.
  */
 class TextToSpeechActivity : ComponentActivity() {
@@ -61,6 +68,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private lateinit var submitButton: Button
   private lateinit var queryVoicesButton: Button
   private lateinit var stopButton: Button
+  private lateinit var diagnosticsButton: Button
   private lateinit var statusText: TextView
   private lateinit var selectedVoiceText: TextView
   private lateinit var downloadProgressBar: ProgressBar
@@ -73,6 +81,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private var operationJob: Job? = null
   private var clientRefreshNeeded = false
   private val rejectedVoices = mutableSetOf<String>()
+  private var lastSynthesisError: Pair<String, Int>? = null
 
   /** Initializes the sample-derived UI and an exact-voice client; no model download starts here. */
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,6 +91,7 @@ class TextToSpeechActivity : ComponentActivity() {
     submitButton = findViewById(R.id.submit_button)
     queryVoicesButton = findViewById(R.id.query_voices_button)
     stopButton = findViewById(R.id.stop_button)
+    diagnosticsButton = findViewById(R.id.diagnostics_button)
     statusText = findViewById(R.id.status_text)
     selectedVoiceText = findViewById(R.id.selected_voice_text)
     downloadProgressBar = findViewById(R.id.download_progress_bar)
@@ -106,6 +116,7 @@ class TextToSpeechActivity : ComponentActivity() {
     }
     queryVoicesButton.setOnClickListener { launchOperation { queryVoices() } }
     submitButton.setOnClickListener { speakText() }
+    diagnosticsButton.setOnClickListener { launchOperation { copyDiagnostics() } }
     stopButton.setOnClickListener {
       operationJob?.cancel()
       try {
@@ -149,6 +160,7 @@ class TextToSpeechActivity : ComponentActivity() {
         statusText.setText(R.string.text_stopped)
         throw cancelled
       } catch (error: SynthesisFailure) {
+        lastSynthesisError = error.voice.key() to error.code
         if (error.code == TextToSpeech.ERROR_NOT_INSTALLED_YET) {
           rejectedVoices.add(error.voice.key())
           clientRefreshNeeded = true
@@ -253,6 +265,7 @@ class TextToSpeechActivity : ComponentActivity() {
       }
       statusText.setText(R.string.text_capturing)
       val directory = performSynthesis(text, refreshedVoice)
+      lastSynthesisError = null
       rejectedVoices.remove(refreshedVoice.key())
       updateVoiceLabel(refreshedVoice, statusLabel(FeatureStatus.AVAILABLE))
       statusText.text = getString(R.string.text_capture_saved, directory.name)
@@ -368,12 +381,54 @@ class TextToSpeechActivity : ComponentActivity() {
     else -> R.string.model_unavailable
   })
 
+  private suspend fun copyDiagnostics() {
+    statusText.setText(R.string.text_collecting_diagnostics)
+    val voice = selectedVoice
+    val modelStatus = if (voice == null) "NO_VOICE_SELECTED" else try {
+      withTimeoutOrNull(10_000) {
+        withContext(Dispatchers.IO) {
+          val status = speechSynthesizer.checkStatus(voice)
+          "${statusLabel(status)} ($status)"
+        }
+      } ?: "TIMED_OUT"
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      "QUERY_FAILED_${error.javaClass.simpleName}"
+    }
+    val catalog = collectVoiceCatalog(AndroidVoiceCatalogProbe(applicationContext))
+    val report = VoiceDiagnostics(
+      appVersion = packageVersion(packageName),
+      device = "${Build.MANUFACTURER} ${Build.MODEL}",
+      androidVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+      googleVersion = packageVersion(GOOGLE_TTS_PACKAGE),
+      selectedName = voice?.name,
+      selectedLocale = (voice?.locale ?: currentLocale).toLanguageTag(),
+      modelStatus = modelStatus,
+      lastVoiceError = lastSynthesisError?.takeIf { it.first == voice?.key() }?.second,
+      engine = catalog,
+    ).render()
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(
+      ClipData.newPlainText(getString(R.string.diagnostics_clipboard_label), report)
+    )
+    statusText.setText(R.string.text_diagnostics_copied)
+  }
+
+  private fun packageVersion(name: String): String = try {
+    packageManager.getPackageInfo(name, 0).let {
+      "${it.versionName} (${PackageInfoCompat.getLongVersionCode(it)})"
+    }
+  } catch (_: PackageManager.NameNotFoundException) {
+    "NOT_INSTALLED_OR_NOT_VISIBLE"
+  }
+
   private fun setBusy(busy: Boolean) {
     submitButton.isEnabled = !busy
     queryVoicesButton.isEnabled = !busy
     voicesListView.isEnabled = !busy
     localeSpinner.isEnabled = !busy
     stopButton.isEnabled = busy
+    diagnosticsButton.isEnabled = !busy
   }
 
   private fun VoiceInfo.key(): String = "${locale.toLanguageTag()}/$name"

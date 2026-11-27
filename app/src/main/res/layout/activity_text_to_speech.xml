@@ -72,18 +72,34 @@
         android:padding="8dp"
         android:text="@string/button_stop" />
 
-    <Button
-        android:id="@+id/tts_settings_button"
+    <LinearLayout
+        android:id="@+id/tools_layout"
+        style="?android:attr/buttonBarStyle"
         android:layout_above="@id/stop_button"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
-        android:text="@string/button_tts_settings" />
+        android:orientation="horizontal">
+        <Button
+            android:id="@+id/tts_settings_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/button_tts_settings" />
+        <Button
+            android:id="@+id/diagnostics_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/button_copy_diagnostics" />
+    </LinearLayout>
 
     <!-- Preview text remains available for voice comparisons. -->
     <LinearLayout
         android:id="@+id/input_layout"
         android:gravity="center_vertical"
-        android:layout_above="@id/tts_settings_button"
+        android:layout_above="@id/tools_layout"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
         android:orientation="horizontal"
@@ -107,7 +123,8 @@
                 android:inputType="textMultiLine|textCapSentences"
                 android:maxLines="3"
                 android:text="@string/default_preview_text"
-                android:paddingVertical="20dp"
+                android:paddingTop="28dp"
+                android:paddingBottom="12dp"
                 android:textSize="20sp" />
         </com.google.android.material.textfield.TextInputLayout>
     </LinearLayout>
