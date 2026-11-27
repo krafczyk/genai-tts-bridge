@@ -1,0 +1,46 @@
+# GenAI TTS Bridge engineering guidance
+
+## Environment
+
+- This standalone Android development environment has short name `genai-tts-bridge`.
+- Work only in this repository. Preserve unrelated work in the enclosing directory.
+- Use `/tmp/opencode/genai-tts-bridge` for downloaded tools, Gradle caches,
+  build outputs, and test artifacts. `GENAI_TTS_BUILD_ROOT` overrides build outputs.
+- Retain the upstream Groovy Gradle build, AGP 8.7.3, Kotlin 2.3.0, API 26/35,
+  JVM target 17, and ML Kit TTS `1.0.0-alpha1` unless explicitly requested otherwise.
+- Run Gradle on JDK 17 or 21. The source/bytecode target remains 17.
+- Run one Gradle build/test suite at a time with at most two workers.
+
+## Milestone gate
+
+Read `docs/plans/implementation-spec.md` and `docs/feasibility.md` before changing
+synthesis behavior. Complete the device feasibility gate before adding a TTS
+service or extracting a shared backend. Never simulate synthesis with silent audio.
+Keep original attribution and mark modified upstream files.
+
+## Threat model and audit policy
+
+Protected state is preview text, captured audio, model selections, signing keys,
+and unrelated shared-worktree changes. The device owner and installed Google
+Speech Recognition & Synthesis service are trusted; preview input, SDK responses,
+network failures, and external callers must be handled as fallible inputs.
+Google Maven/Play deliver external dependencies and models. Runtime SDK behavior
+requires supported real hardware; emulator/build success is not device evidence.
+Do not record preview text in logs or diagnostics. Keep captures app-private and
+exclude captures and credentials from Git. No credentials are needed for tests.
+Only an activity owns the current SDK client; concurrent synthesis must be
+prevented and stop/destroy must cancel it. Shared worktrees require scoped staging.
+In scope: SDK/download errors, cancellation, partial captures, storage failure,
+device incompatibility, and accidental disclosure through logs or backups.
+Out of scope: rooted devices, malicious OS/Google service, model-provider
+compromise, and an attacker controlling the developer's GitHub credentials.
+Audit findings must separate impact, likelihood, confidence, priority, evidence,
+and disposition. P0/P1 block completion; P2/P3 are non-blocking unless promoted.
+
+## Verification and shipping
+
+Use focused JVM tests for capture correctness, then `:app:assembleDebug`,
+`:app:testDebugUnitTest`, and `:app:lintDebug` for closeout. Record unavailable
+hardware checks honestly in `docs/feasibility.md`. Do not claim offline or
+screen-off support before device verification. Remote shipping needs an explicit
+user request; this project's initial repository publication is requested.

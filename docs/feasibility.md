@@ -1,0 +1,138 @@
+# Milestone 0 — synthesis feasibility
+
+## Current evidence
+
+**Gate: OPEN. Do not implement the TTS adapter yet.**
+
+The unmodified Google sample at commit
+`8cb8b8792b28568c59a8bf70cb7af94522ffa1f6` compiled successfully using its
+original build files, AGP 8.7.3, Kotlin 2.3.0, Gradle 8.9, JDK 21, and Android
+SDK 35. Build outputs were redirected with an external Gradle init script; no
+sample source was changed for that baseline build.
+
+Published API inspection:
+
+- [`SpeechSynthesizer`](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizer)
+  exposes voice queries, model status/downloads, synthesize, stop, and close.
+  Its example labels START/DONE as playback start/finish.
+- [`SpeechSynthesizerRequest`](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizerRequest)
+  takes input, audio attributes, and queue mode; no playback-enable flag is documented.
+- [`SpeechSynthesizerOptions.Builder`](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizerOptions.Builder)
+  documents locale, executor, fallback, speech mappings, and earcons; no playback
+  disable option is documented.
+- [`AudioAvailable`](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizerResponse.AudioAvailable)
+  documents a byte array without PCM-format metadata.
+
+These findings identify an unresolved API limitation; they do not prove mandatory
+playback or establish an audio format. Volume muting, audio-routing tricks, private
+APIs, and dummy output are not acceptable evidence of supported synthesis-only use.
+
+No Android device was connected during project initialization (`adb devices -l`
+returned no devices). Every runtime result below remains unverified.
+
+The extracted feasibility application also passed `:app:assembleDebug`,
+`:app:testDebugUnitTest` (four tests), and `:app:lintDebug` using the included
+checksum-verified wrapper on JDK 21. APK inspection confirmed application ID
+`org.genaitts.bridge`, minimum/target API 26/35, the TTS activity launcher, and
+bundled LICENSE/NOTICE assets. No release build or hardware test was run.
+Lint has no errors and five non-blocking warnings: four dependency-update notices
+for deliberately retained upstream versions, and a recommendation to add modern
+data-extraction rules. Captures use Android's always-excluded `noBackupFilesDir`;
+`allowBackup=false` is also set. Broader app-state backup policy can be revisited
+when persistent preferences are added.
+
+| Question | Status |
+| --- | --- |
+| All eight documented voices available/auditioned | Pending device |
+| Chunks contain full utterance | Unknown |
+| Container / encoding / byte order | Unknown |
+| Channel count / sample rate | Unknown |
+| Generation speed vs playback | Unknown |
+| Supported playback-disable mechanism | None found in public API; unresolved |
+| Screen-off synthesis | Pending device |
+| Airplane-mode synthesis after installation | Pending device |
+| Cancellation stops playback and chunk production | Pending device |
+
+## Device protocol
+
+1. Record phone model, Android/build version, Google Speech Recognition & Synthesis
+   version, app commit, voice, locale, and model installation state. Keep device
+   serial numbers and personal data out of public reports.
+2. Build/install the debug APK using the README. Query `en-US`; discover voices
+   dynamically. The guide currently lists star02, star04, star05, star08, star11,
+   star12, star13, and star16. Record actual results rather than assuming eight.
+3. Select/download each voice online. Preview the same non-sensitive passage for
+   each; note whether the SDK audibly plays speech. The application does not play
+   captured chunks itself, so any preview playback comes from the SDK/service.
+4. Repeat with a passage containing distinct beginning, middle, and ending markers.
+   Export the capture, establish its format using supported provider information
+   and/or independent analysis, then decode it and compare the entire passage.
+   A DONE event only establishes SDK completion, not full chunk coverage.
+5. Use timing events and independently established decoded duration to compare
+   time-to-first-chunk, last chunk arrival, DONE, and playback duration. After the
+   format is known, PCM duration is `bytes / (sampleRate * channels * bytesPerSample)`.
+   The raw stream might have framing; do not apply that formula prematurely.
+6. Start a sufficiently long preview and turn the screen off. Allow normal power
+   behavior; do not add a wake lock or foreground service just to force a pass.
+   Verify both spoken output and a complete capture after returning.
+7. Install the desired voice first, turn airplane mode on, and separately ensure
+   Wi-Fi/mobile data are off. Repeat a new passage and verify output/capture.
+8. Stop a long preview. Confirm playback/chunks stop and metadata says cancelled;
+   retry another voice to test recovery. Rotate/leave/recreate the activity and
+   confirm its owned work does not leak. An activity can be destroyed in the
+   background; this experiment is not a claim of reliable background narration.
+9. Repeat with an unavailable model and interrupted download. Record errors and
+   check no substitute voice is used. Re-query voices to refresh availability.
+10. Resolve synthesis-only playback with a supported public API or provider
+    guidance, and record the exact dependency/provider version and evidence.
+
+The default passage is convenient for comparisons but too short for a meaningful
+screen-off/pacing test. Extended capture is opt-in through the preview text;
+there is no automated long-running or network-dependent test.
+
+## Capture format and export
+
+Each request creates `no_backup/captures/capture-<random>/` with:
+
+- `audio.bin`: exact concatenation of emitted byte arrays, without a fabricated
+  WAV header, resampling, muting, or app-side playback.
+- `events.tsv`: `elapsed_ns`, `event`, and `bytes`. Event times are monotonic
+  collector-arrival times; disk I/O, dispatch, and consumer backpressure can
+  affect them. They are not internal model-inference timestamps.
+- `metadata.properties`: locale, voice, text length, byte/chunk totals, elapsed
+  time, SDK version, and outcome. Audio format fields are explicitly unknown.
+
+`completed` requires DONE plus nonempty output. `cancelled`, `sdk_error_<code>`,
+`failed`, `storage_error`, and the default `interrupted` describe partial captures.
+The files are flushed/closed on normal completion, exceptions, and coroutine
+cancellation. Process death or exhausted storage can leave missing/truncated
+metadata or buffered data; never treat such a capture as complete.
+
+For a debuggable install, export with `run-as` (requires device authorization):
+
+```bash
+mkdir -p /tmp/opencode/genai-tts-bridge/device-captures
+adb shell run-as org.genaitts.bridge ls no_backup/captures
+adb exec-out run-as org.genaitts.bridge tar -C no_backup -cf - captures \
+  > /tmp/opencode/genai-tts-bridge/device-captures/captures.tar
+tar -xf /tmp/opencode/genai-tts-bridge/device-captures/captures.tar \
+  -C /tmp/opencode/genai-tts-bridge/device-captures
+```
+
+Captures contain spoken content. Use non-sensitive text for shareable experiments;
+keep exports out of Git. There is no in-app export or automatic capture pruning.
+To remove captures without touching provider-managed voice models, clear this
+app's storage in Android settings (also clears this app's other state).
+
+## Exit decision
+
+- Verified audio without playback: proceed with the normal TTS adapter.
+- Verified supported playback toggle: disable playback and proceed.
+- Mandatory playback: investigate supported alternatives; keep the gate open.
+- Only usable direct playback: decide explicitly whether to pursue standalone
+  reader integration instead.
+
+Record the decision here with reproducible evidence before extracting
+`GenAIBackend` or adding a service. After a pass, validate the synchronous adapter
+with Android TTS preview, @Voice, file synthesis, cancellation, screen-off/offline
+operation, and 30-minute narration as specified in the implementation checklist.

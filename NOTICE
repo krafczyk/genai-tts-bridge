@@ -1,0 +1,19 @@
+GenAI TTS Bridge
+
+Derived from Google's ML Kit GenAI Speech APIs Quickstart:
+https://github.com/googlesamples/mlkit/tree/8cb8b8792b28568c59a8bf70cb7af94522ffa1f6/android/speech
+
+Upstream source notices include:
+Copyright 2025 Google, Inc.
+Copyright 2025 The Android Open Source Project
+Copyright 2026 Google LLC. All rights reserved.
+
+Distributed under the Apache License, Version 2.0; see LICENSE.
+
+Modifications for GenAI TTS Bridge include standalone project identity,
+removal of unrelated demos and earcons, exact-voice auditioning, cancellation,
+and app-private audio/timing capture for synthesis feasibility testing.
+
+This is an independent project, not an official Google product.
+ML Kit libraries and downloaded voice models are provided separately by Google
+and are subject to their own terms; this repository does not distribute models.

@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Modified from the ML Kit sample for GenAI TTS Bridge feasibility capture. -->
+<RelativeLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fitsSystemWindows="true"
+    android:layout_height="match_parent"
+    android:layout_width="match_parent">
+
+    <!-- Locale Input (Top) -->
+    <LinearLayout
+        android:id="@+id/locale_layout"
+        android:layout_alignParentTop="true"
+        android:gravity="center_vertical"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp">
+        <TextView
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:paddingEnd="10dp"
+            android:paddingStart="0dp"
+            android:text="@string/label_locale"
+            android:textSize="20sp" />
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_width="0dp">
+            <AutoCompleteTextView
+                android:id="@+id/locale_spinner"
+                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                android:inputType="textNoSuggestions"
+                android:hint="@string/hint_locale"
+                android:paddingVertical="20dp"
+                android:textSize="20sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+    </LinearLayout>
+
+    <!-- Buttons at the bottom -->
+    <Button
+        android:id="@+id/submit_button"
+        android:layout_alignParentBottom="true"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:padding="8dp"
+        android:text="@string/button_submit" />
+
+    <Button
+        android:id="@+id/query_voices_button"
+        android:layout_above="@+id/submit_button"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:padding="8dp"
+        android:text="@string/button_query_voices" />
+
+    <Button
+        android:id="@+id/stop_button"
+        android:layout_above="@+id/query_voices_button"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:padding="8dp"
+        android:text="@string/button_stop" />
+
+    <Button
+        android:id="@+id/tts_settings_button"
+        android:layout_above="@id/stop_button"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:text="@string/button_tts_settings" />
+
+    <!-- Preview text remains available for voice comparisons. -->
+    <LinearLayout
+        android:id="@+id/input_layout"
+        android:gravity="center_vertical"
+        android:layout_above="@id/tts_settings_button"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp">
+        <TextView
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:paddingEnd="10dp"
+            android:paddingStart="0dp"
+            android:text="@string/label_input_text"
+            android:textSize="20sp" />
+        <com.google.android.material.textfield.TextInputLayout
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_width="0dp">
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/input_text"
+                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                android:hint="@string/hint_input_text"
+                android:inputType="textMultiLine|textCapSentences"
+                android:maxLines="3"
+                android:text="@string/default_preview_text"
+                android:paddingVertical="20dp"
+                android:textSize="20sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+    </LinearLayout>
+
+    <!-- Status and Download Progress Layout above Input Layout -->
+    <LinearLayout
+        android:id="@+id/status_layout"
+        android:layout_above="@+id/input_layout"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="5dp">
+        <ProgressBar
+            android:id="@+id/download_progress_bar"
+            style="@android:style/Widget.ProgressBar.Horizontal"
+            android:layout_height="wrap_content"
+            android:layout_width="match_parent"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/status_text"
+            android:layout_height="wrap_content"
+            android:layout_width="match_parent"
+            android:paddingVertical="5dp"
+            android:textSize="16sp"
+            android:text="@string/text_idle" />
+    </LinearLayout>
+
+    <!-- ListView fills the middle space -->
+    <ListView
+        android:id="@+id/voices_list_view"
+        android:layout_below="@id/locale_layout"
+        android:layout_above="@id/status_layout"
+        android:layout_height="match_parent"
+        android:layout_width="match_parent"
+        android:padding="10dp" />
+
+</RelativeLayout>

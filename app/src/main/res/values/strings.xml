@@ -1,0 +1,47 @@
+<!-- Copyright 2025 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+
+     Modified for GenAI TTS Bridge: TTS-only auditioning and feasibility messages. -->
+<resources>
+    <string name="app_name">GenAI TTS Bridge</string>
+    <string name="label_locale">Locale</string>
+    <string name="hint_locale">en-US</string>
+    <string name="label_input_text">Text</string>
+    <string name="hint_input_text">Enter text to speak</string>
+    <string name="default_preview_text">The morning was clear and bright. A gentle breeze stirred the leaves, and somewhere in the distance, a church bell rang.</string>
+    <string name="button_submit">Preview and capture</string>
+    <string name="button_query_voices">Query voices</string>
+    <string name="button_stop">Stop</string>
+    <string name="button_tts_settings">Android TTS settings</string>
+    <string name="text_idle">Milestone 0: query voices, select one to install, then preview. No system TTS engine yet. Captures are stored privately on this device.</string>
+    <string name="text_found_voices">Voices found for %2$s: %1$d. Select a voice to check or download its model.</string>
+    <string name="text_no_voices">No voices found. Check device support, locale, and the installed Google Speech Recognition &amp; Synthesis app.</string>
+    <string name="text_invalid_locale">Enter a valid BCP 47 locale, such as en-US.</string>
+    <string name="text_select_voice_and_text">Query and select a voice, then enter preview text.</string>
+    <string name="text_voice_not_ready">The selected model is not installed. Select the voice again to check or download it.</string>
+    <string name="text_capturing">Synthesizing and capturing audio. SDK playback may occur.</string>
+    <string name="text_capture_saved">Capture saved: %1$s. See the feasibility guide for export and analysis.</string>
+    <string name="text_stopped">Stopped. Any partial capture is retained with its cancellation status.</string>
+    <string name="text_stop_failed">The SDK stop request failed.</string>
+    <string name="text_settings_unavailable">Android TTS settings are not available on this device.</string>
+    <string name="text_operation_failed">Operation failed (%1$s). Any partial capture is retained.</string>
+    <string name="text_synthesis_error">Synthesis failed with SDK error %1$d. Any partial capture is retained.</string>
+    <string name="text_download_started">Downloading voice model…</string>
+    <string name="text_voice_ready">Voice ready: %1$s</string>
+    <string name="text_voice_unavailable_status">Voice model unavailable on this device.</string>
+    <string name="model_installed">Installed</string>
+    <string name="model_download">Select to download</string>
+    <string name="model_downloading">Downloading</string>
+    <string name="model_unavailable">Unavailable</string>
+</resources>
