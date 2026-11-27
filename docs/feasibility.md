@@ -62,8 +62,9 @@ Preview failed with `Synthesis failed with SDK error -9`. The original UI did
 not identify the selected voice clearly. A subsequent screenshot of 0.1.1
 confirmed `en-us-x-star02` with locale `en-US`, a selected row, SDK-installed
 labels on other visible voices, and the same -9 rejection. The recovery attempt
-therefore did not establish a fix. The phone/Android build, Google speech app
-version, and capture files have not yet been supplied.
+therefore did not establish a fix. The subsequent 0.1.2 report supplied device,
+Android, provider-version, and voice-flag evidence summarized below; capture
+audio/events have not yet been supplied.
 
 The application only invoked synthesis after `checkStatus(voice)` returned
 AVAILABLE. Android defines -9 as `ERROR_NOT_INSTALLED_YET` (unfinished voice-data
@@ -119,8 +120,60 @@ Local verification: the debug APK builds; all 16 JVM tests pass, including
 diagnostic matching/unknown-catalog formatting and probe success, exception,
 timeout, cancellation, caller-timeout, and cleanup-failure cases. Android lint
 passes with non-blocking dependency/backup-policy recommendations. Tests use
-fake engine probes and virtual coroutine time; the real platform probe, clipboard
-action, and provider response still need verification on the reporting phone.
+fake engine probes and virtual coroutine time. The subsequent pasted report
+confirms that the reporting phone exercised the real probe and clipboard action.
+
+### Confirmed additional-data discrepancy and 0.1.3 recovery
+
+Technical evidence from the 0.1.2 report:
+
+- Device: Samsung `SM-S938U1`, Android 17 / API 37.
+- Google speech package: `googletts.google-speech-apk_20261026.00_p0.1007071969`,
+  version code `210698265`.
+- Google was registered and the system default; the probe initialized, reporting
+  633 platform voices and one name match for `en-us-x-star02` / `en-US`.
+- SDK status was AVAILABLE (3), with last synthesis error -9.
+- The matching `en-us-x-star02-local` was offline-capable (`network=false`) but
+  had `not_installed=true`. All eight listed US English star voices had that flag;
+  ordinary US English voices such as `en-us-x-iob-local` did not.
+
+This report does not support the earlier missing-name hypothesis. It establishes
+a distinction between SDK model installation and additional engine-side voice
+data. It does not establish why the provider has not completed that extra data
+installation, nor that offline synthesis works.
+
+Inspection of the pinned SDK's download flow confirms that AVAILABLE immediately
+emits DownloadCompleted without making another download request. The 0.1.1/0.1.2
+reselection retry therefore cannot force reinstallation. Version 0.1.3 removes
+that ineffective retry and explains the actual next step.
+
+Android documents that selecting a voice with `KEY_FEATURE_NOT_INSTALLED` using
+`TextToSpeech.setVoice()` triggers additional data loading. **Prepare voice data**
+uses that supported path: find one exact offline name/locale match, select it on
+an independent owned connection, verify exact selection, and poll the same voice
+for up to two minutes until the flag clears. It never speaks, changes defaults,
+or chooses a substitute. It closes on success, failure, cancellation, or deadline;
+provider-owned background downloads may outlive the connection. The diagnostic
+action itself remains read-only, and report version 2 includes preparation status.
+
+READY/ALREADY_READY only means the provider no longer advertises missing data.
+It does not prove speech generation. The user must explicitly preview the same
+voice next; real-device effectiveness remains pending. A preparation timeout or
+selection rejection should be captured with Copy diagnostics. Google's public
+Install voice data settings are another supported entry point, but whether they
+offer these star voices is unknown.
+
+Local 0.1.3 verification: assembleDebug, all 29 JVM tests, and lintDebug pass.
+Preparation tests cover delayed readiness of the exact voice, already-ready
+state, missing/ambiguous/network/wrong-locale alternatives, rejected selection,
+pending-data timeout, changed voice, unreadable catalog, provider exception,
+explicit cancellation, and caller timeout. These use fake installers and virtual
+time. The actual Google provider's additional-data download remains unverified
+until the reporting phone runs Prepare voice data and previews the same voice.
+
+References:
+[Android not-installed voice feature](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine#KEY_FEATURE_NOT_INSTALLED),
+[Google voice-data settings](https://support.google.com/accessibility/android/answer/6006983).
 
 ## Device protocol
 

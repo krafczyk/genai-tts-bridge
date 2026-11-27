@@ -9,27 +9,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Read-only probe using public Android APIs and an application [context]. Requests Google explicitly
- * after verifying its service is registered. Android may still fall back on binding failure, so the
- * report distinguishes the requested engine from the system default. Never sets a voice, speaks,
- * downloads models, or changes settings. Owns a separate connection until [close].
+ * Public-API Android connection using an application [context]. [read] only inspects catalogs;
+ * [requestVoice] explicitly selects one exact voice to trigger its documented data download.
+ * Requests Google after checking registration. Android may fall back on binding failure, so the
+ * report distinguishes requested/default engines and preparation refuses absent/ambiguous voices.
+ * Never speaks or changes system settings. Owns a separate connection until [close].
  */
-internal class AndroidVoiceCatalogProbe(private val context: Context) : VoiceCatalogProbe {
+internal class AndroidVoiceCatalogProbe(private val context: Context) : VoiceDataInstaller {
   private var engine: TextToSpeech? = null
+  private val initialized = CompletableDeferred<Int>()
+  private var registeredEngines: List<String>? = null
+  private var closed = false
 
   /** Initializes on the main thread; reads package/service catalogs off-main to keep UI responsive. */
   override suspend fun read(): EngineCatalog = withContext(Dispatchers.Main.immediate) {
-    val registered = withContext(Dispatchers.IO) {
+    check(!closed)
+    val registered = registeredEngines ?: withContext(Dispatchers.IO) {
       context.packageManager.queryIntentServices(
         Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0,
       ).map { it.serviceInfo.packageName }.distinct().sorted()
-    }
+    }.also { registeredEngines = it }
     if (GOOGLE_TTS_PACKAGE !in registered) {
       return@withContext EngineCatalog("GOOGLE_ENGINE_NOT_REGISTERED", registeredEngines = registered)
     }
-    val initialized = CompletableDeferred<Int>()
-    val client = TextToSpeech(context, { initialized.complete(it) }, GOOGLE_TTS_PACKAGE)
-    engine = client
+    val client = engine ?: TextToSpeech(context, { initialized.complete(it) }, GOOGLE_TTS_PACKAGE)
+      .also { engine = it }
     val status = initialized.await()
     if (status != TextToSpeech.SUCCESS) {
       return@withContext EngineCatalog("INITIALIZATION_FAILED_$status", registeredEngines = registered)
@@ -51,8 +55,23 @@ internal class AndroidVoiceCatalogProbe(private val context: Context) : VoiceCat
     }
   }
 
+  /** Requests only the exact offline descriptor and verifies the connection selected it. */
+  override suspend fun requestVoice(voice: DiagnosticVoice): Boolean = withContext(Dispatchers.IO) {
+    check(!closed)
+    val client = checkNotNull(engine)
+    val target = client.voices?.singleOrNull {
+      it.name == voice.name && it.locale.toLanguageTag().equals(voice.locale, ignoreCase = true) &&
+        !it.isNetworkConnectionRequired
+    } ?: return@withContext false
+    client.setVoice(target) == TextToSpeech.SUCCESS && client.voice?.let {
+      it.name == target.name && it.locale == target.locale
+    } == true
+  }
+
   /** Shuts down only this probe's engine connection, which has never queued speech. */
   override fun close() {
+    if (closed) return
+    closed = true
     engine?.shutdown()
     engine = null
   }

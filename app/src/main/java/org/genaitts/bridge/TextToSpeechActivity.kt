@@ -60,6 +60,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * UI operations, preserves exact voice selection across refreshes, and reports failures on screen.
  * Captures remain in app-private, non-backed-up storage; input text is never logged. An explicit
  * diagnostics action copies version/voice/status metadata to the clipboard without preview content.
+ * Explicit voice-data preparation may download data by selecting the exact offline Android voice
+ * on a separate owned connection; it never plays speech or changes the system default.
  * This activity does not register an Android TTS engine.
  */
 class TextToSpeechActivity : ComponentActivity() {
@@ -69,6 +71,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private lateinit var queryVoicesButton: Button
   private lateinit var stopButton: Button
   private lateinit var diagnosticsButton: Button
+  private lateinit var prepareVoiceButton: Button
   private lateinit var statusText: TextView
   private lateinit var selectedVoiceText: TextView
   private lateinit var downloadProgressBar: ProgressBar
@@ -82,6 +85,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private var clientRefreshNeeded = false
   private val rejectedVoices = mutableSetOf<String>()
   private var lastSynthesisError: Pair<String, Int>? = null
+  private var lastVoicePreparation: Pair<String, String>? = null
 
   /** Initializes the sample-derived UI and an exact-voice client; no model download starts here. */
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +96,7 @@ class TextToSpeechActivity : ComponentActivity() {
     queryVoicesButton = findViewById(R.id.query_voices_button)
     stopButton = findViewById(R.id.stop_button)
     diagnosticsButton = findViewById(R.id.diagnostics_button)
+    prepareVoiceButton = findViewById(R.id.prepare_voice_button)
     statusText = findViewById(R.id.status_text)
     selectedVoiceText = findViewById(R.id.selected_voice_text)
     downloadProgressBar = findViewById(R.id.download_progress_bar)
@@ -117,6 +122,7 @@ class TextToSpeechActivity : ComponentActivity() {
     queryVoicesButton.setOnClickListener { launchOperation { queryVoices() } }
     submitButton.setOnClickListener { speakText() }
     diagnosticsButton.setOnClickListener { launchOperation { copyDiagnostics() } }
+    prepareVoiceButton.setOnClickListener { launchOperation { prepareSelectedVoice() } }
     stopButton.setOnClickListener {
       operationJob?.cancel()
       try {
@@ -326,10 +332,11 @@ class TextToSpeechActivity : ComponentActivity() {
     }
     val status = withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(refreshedVoice) }
     when {
-      status == FeatureStatus.AVAILABLE && refreshedVoice.key() !in rejectedVoices ->
+      status == FeatureStatus.AVAILABLE && refreshedVoice.key() in rejectedVoices ->
+        statusText.setText(R.string.text_sdk_download_noop)
+      status == FeatureStatus.AVAILABLE ->
         statusText.text = getString(R.string.text_voice_ready, refreshedVoice.name)
-      status == FeatureStatus.DOWNLOADABLE || status == FeatureStatus.DOWNLOADING ||
-        (status == FeatureStatus.AVAILABLE && refreshedVoice.key() in rejectedVoices) -> {
+      status == FeatureStatus.DOWNLOADABLE || status == FeatureStatus.DOWNLOADING -> {
         downloadProgressBar.visibility = View.VISIBLE
         downloadProgressBar.isIndeterminate = true
         var total = 0L
@@ -407,11 +414,46 @@ class TextToSpeechActivity : ComponentActivity() {
       modelStatus = modelStatus,
       lastVoiceError = lastSynthesisError?.takeIf { it.first == voice?.key() }?.second,
       engine = catalog,
+      lastPreparation = lastVoicePreparation?.takeIf { it.first == voice?.key() }?.second,
     ).render()
     getSystemService(ClipboardManager::class.java).setPrimaryClip(
       ClipData.newPlainText(getString(R.string.diagnostics_clipboard_label), report)
     )
     statusText.setText(R.string.text_diagnostics_copied)
+  }
+
+  private suspend fun prepareSelectedVoice() {
+    val voice = selectedVoice
+    if (voice == null) {
+      statusText.setText(R.string.text_select_voice_and_text)
+      return
+    }
+    if (withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(voice) } != FeatureStatus.AVAILABLE) {
+      statusText.setText(R.string.text_voice_not_ready)
+      return
+    }
+    statusText.setText(R.string.text_preparing_voice_data)
+    lastVoicePreparation = voice.key() to "IN_PROGRESS"
+    val result = try {
+      prepareVoiceData(
+        AndroidVoiceCatalogProbe(applicationContext), voice.name, voice.locale.toLanguageTag(),
+      )
+    } catch (cancelled: CancellationException) {
+      lastVoicePreparation = voice.key() to "CANCELLED"
+      throw cancelled
+    } catch (error: Exception) {
+      lastVoicePreparation = voice.key() to "FAILED_${error.javaClass.simpleName}"
+      throw error
+    }
+    lastVoicePreparation = voice.key() to result
+    if (result == "READY" || result == "ALREADY_READY") {
+      clientRefreshNeeded = true
+      rejectedVoices.remove(voice.key())
+      updateVoiceLabel(voice, getString(R.string.model_engine_data_ready))
+      statusText.setText(R.string.text_voice_data_prepared)
+    } else {
+      statusText.text = getString(R.string.text_voice_preparation_failed, result)
+    }
   }
 
   private fun packageVersion(name: String): String = try {
@@ -429,6 +471,7 @@ class TextToSpeechActivity : ComponentActivity() {
     localeSpinner.isEnabled = !busy
     stopButton.isEnabled = busy
     diagnosticsButton.isEnabled = !busy
+    prepareVoiceButton.isEnabled = !busy && selectedVoice != null
   }
 
   private fun VoiceInfo.key(): String = "${locale.toLanguageTag()}/$name"

@@ -17,6 +17,7 @@ Reader. The SDK's internal playback behavior must be resolved first.
 - Preview text retained after synthesis, a Stop button, and an Android TTS settings shortcut.
 - App-private raw audio capture, chunk/status timings, and terminal-result metadata.
 - A **Copy diagnostics** action for speech-provider versions and independent Android voice discovery.
+- Explicit **Prepare voice data** using Android's exact-voice data-loading API, without playback.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
 
 The original recognition, translation, and earcon demos have been removed.
@@ -93,9 +94,10 @@ an Installed label is the SDK's report, not proof that speech will work.
   a troubleshooting step, not a verified provider fix.
 - Version 0.1.1 refreshes the SDK connection and rediscovers voices after a
   completed download, then checks the exact selected voice's status again.
-  Error -9 marks that voice as rejected and explains the recovery path. Querying
-  or previewing after the error refreshes the client. Reselecting the rejected
-  voice explicitly requests model setup again, even if status says installed.
+  Error -9 marks that voice as rejected. Querying or previewing after the error
+  refreshes the client. Versions 0.1.1/0.1.2 also attempted another SDK download
+  when reselecting a rejected voice; the SDK immediately reports completion when
+  its model status is already AVAILABLE, so that attempt does not reinstall data.
 - The same voice and concrete locale are retained across refreshes. If that voice
   disappears, no replacement is chosen automatically. Downloads that end without
   a completion event, or leave an unavailable voice, are not reported as ready.
@@ -122,9 +124,34 @@ Android can fall back to another engine if the requested Google binding fails,
 so the report labels the requested engine and system default separately. A
 matching name is diagnostic evidence, not proof that synthesis works.
 
-The reported `en-us-x-star02` / `en-US` failure persisted in 0.1.1. The refresh
-attempt has not been established as a fix; the next step is comparing model
-availability with the independent engine catalog using this report.
+The reporting phone's 0.1.2 diagnostics confirmed that `en-us-x-star02-local`
+exists but has Android's `notInstalled` feature, while ML Kit reports AVAILABLE.
+The other US English star voices also require additional engine data; ordinary
+US English voices are marked installed. The refresh attempt did not resolve it.
+
+### Prepare the exact Android voice's additional data (0.1.3)
+
+Android [documents](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine#KEY_FEATURE_NOT_INSTALLED)
+that `setVoice()` triggers additional data loading for a voice with `notInstalled`.
+Until it finishes, speech can return -9. This is separate from the SDK's model
+status, whose public `download()` is a no-op once it reports AVAILABLE.
+
+1. Stay online, query `en-US`, and select `en-us-x-star02`.
+2. Tap **Prepare voice data**. The app requests the one exact offline Android
+   voice matching that name and locale, without speaking or changing your system
+   default. Missing, ambiguous, wrong-locale, or network-only alternatives are refused.
+3. Wait up to two minutes. The app retains the connection and polls that same
+   voice until its `notInstalled` flag clears. Stop or activity destruction closes
+   the connection; the provider may continue its own background download.
+4. If the engine reports data available, tap **Preview and capture** explicitly.
+   Readiness is still a provider report; a successful utterance is the next check.
+5. If preparation times out or is rejected, tap **Copy diagnostics** and share
+   its result. Version 2 of the report includes the last selected voice's
+   preparation outcome. Google's TTS settings / Install voice data is a supported
+   manual path, but whether it exposes the star voices is not yet verified.
+
+This targeted recovery uses public Android APIs and is grounded in the reported
+missing-data flag. Its effectiveness on the reporting phone remains unverified.
 
 ## Feasibility gate
 

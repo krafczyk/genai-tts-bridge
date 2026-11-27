@@ -58,7 +58,8 @@ internal suspend fun collectVoiceCatalog(
 /**
  * Text-free diagnostic context. Device/app/provider versions and the exact selected voice are
  * included; no source text, recordings, accounts, serial numbers, or exception messages are accepted.
- * [lastVoiceError] applies only to this selected voice; [modelStatus] is the SDK's current report.
+ * [lastVoiceError] and optional [lastPreparation] apply only to this selected voice;
+ * [modelStatus] is the SDK's current report. Preparation results are app-defined status codes.
  */
 internal data class VoiceDiagnostics(
   val appVersion: String,
@@ -70,6 +71,7 @@ internal data class VoiceDiagnostics(
   val modelStatus: String,
   val lastVoiceError: Int?,
   val engine: EngineCatalog,
+  val lastPreparation: String? = null,
 ) {
   /**
    * Renders deterministic plain text for explicit clipboard export. Lists same-language and star
@@ -81,7 +83,7 @@ internal data class VoiceDiagnostics(
     fun field(name: String, value: Any?) {
       append(name).append('=').append(escape(value?.toString() ?: "unknown")).append('\n')
     }
-    field("report_version", 1)
+    field("report_version", 2)
     field("app_version", appVersion)
     field("mlkit_sdk", "com.google.mlkit:genai-text-to-speech:1.0.0-alpha1")
     field("voice_fallback_enabled", false)
@@ -92,6 +94,7 @@ internal data class VoiceDiagnostics(
     field("selected_locale", selectedLocale)
     field("sdk_model_status", modelStatus)
     field("last_selected_voice_error", lastVoiceError ?: "none_recorded")
+    field("last_selected_voice_preparation", lastPreparation ?: "none_recorded")
     field("requested_probe_engine", GOOGLE_TTS_PACKAGE)
     field("probe_status", engine.status)
     field("system_default_engine", engine.defaultEngine)

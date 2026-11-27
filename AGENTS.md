@@ -33,6 +33,11 @@ prevented and stop/destroy must cancel it. The read-only diagnostic probe owns a
 separate Android TTS connection, must always close it, and exports only text-free
 version/voice metadata after an explicit clipboard action. Shared worktrees
 require scoped staging.
+The explicit voice-data preparation action may select the unique exact offline
+platform voice to trigger its documented additional-data download. It must never
+speak or substitute another voice, must retain the connection while polling, and
+must close it on success, failure, cancellation, or timeout. Readiness flags alone
+are not proof of synthesis success.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider

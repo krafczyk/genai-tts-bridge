@@ -25,6 +25,11 @@
     <string name="button_stop">Stop</string>
     <string name="button_tts_settings">Android TTS settings</string>
     <string name="button_copy_diagnostics">Copy diagnostics</string>
+    <string name="button_prepare_voice_data">Prepare voice data</string>
+    <string name="text_preparing_voice_data">Requesting data for the exact Android voice. A download may start; keep the device online. Waiting up to two minutes for the engine’s not-installed flag to clear. No preview is played.</string>
+    <string name="text_voice_data_prepared">Google’s engine reports this voice’s data available. Tap Preview and capture to verify speech.</string>
+    <string name="text_voice_preparation_failed">Voice data preparation: %1$s. Tap Copy diagnostics or check Google’s voice-data settings.</string>
+    <string name="text_sdk_download_noop">ML Kit reports the model installed, so its download call will not reinstall it. Tap Prepare voice data to request the exact Android voice’s additional data.</string>
     <string name="diagnostics_clipboard_label">GenAI TTS Bridge diagnostics</string>
     <string name="text_collecting_diagnostics">Reading speech-provider versions and voice catalogs…</string>
     <string name="text_diagnostics_copied">Diagnostics copied. Paste the report into your bug report or conversation. It contains device/version/voice metadata, without preview text or audio.</string>
@@ -51,7 +56,8 @@
     <string name="text_voice_ready">SDK reports model installed: %1$s. Preview to verify speech.</string>
     <string name="text_voice_unavailable_status">Voice model unavailable on this device.</string>
     <string name="model_installed">Installed (SDK)</string>
-    <string name="model_rejected">Voice data rejected (-9); select to retry setup</string>
+    <string name="model_rejected">Engine rejected (-9); prepare voice data</string>
+    <string name="model_engine_data_ready">Engine data available; preview to verify</string>
     <string name="model_download">Select to download</string>
     <string name="model_downloading">Downloading</string>
     <string name="model_unavailable">Unavailable</string>

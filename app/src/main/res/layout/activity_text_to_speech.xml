@@ -64,18 +64,33 @@
         android:padding="8dp"
         android:text="@string/button_query_voices" />
 
-    <Button
-        android:id="@+id/stop_button"
+    <LinearLayout
+        android:id="@+id/preparation_controls"
+        style="?android:attr/buttonBarStyle"
         android:layout_above="@+id/query_voices_button"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
-        android:padding="8dp"
-        android:text="@string/button_stop" />
+        android:orientation="horizontal">
+        <Button
+            android:id="@+id/stop_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/button_stop" />
+        <Button
+            android:id="@+id/prepare_voice_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/button_prepare_voice_data" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/tools_layout"
         style="?android:attr/buttonBarStyle"
-        android:layout_above="@id/stop_button"
+        android:layout_above="@id/preparation_controls"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
         android:orientation="horizontal">

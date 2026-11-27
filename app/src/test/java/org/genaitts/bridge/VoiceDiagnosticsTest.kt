@@ -33,6 +33,18 @@ class VoiceDiagnosticsTest {
     assertTrue(report.contains("Name matches do not prove synthesis works"))
   }
 
+  @Test fun preservesObservedInstalledModelButMissingAdditionalVoiceDataAndPreparationOutcome() {
+    val report = diagnostic(EngineCatalog("INITIALIZED", voices = listOf(
+      voice("en-us-x-star02-local", notInstalled = true),
+    ))).copy(lastPreparation = "TIMED_OUT").render()
+    assertTrue(report.contains("report_version=2\n"))
+    assertTrue(report.contains("sdk_model_status=AVAILABLE (3)\n"))
+    assertTrue(report.contains("sdk_name_match_count=1\n"))
+    assertTrue(report.contains("last_selected_voice_error=-9\n"))
+    assertTrue(report.contains("last_selected_voice_preparation=TIMED_OUT\n"))
+    assertTrue(report.contains("network=false not_installed=true\n"))
+  }
+
   @Test fun distinguishesUnreadableCatalogFromSuccessfulEmptyCatalog() {
     val failed = diagnostic(EngineCatalog("TIMED_OUT")).render()
     assertTrue(failed.contains("platform_voice_count=unknown\n"))
