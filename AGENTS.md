@@ -58,6 +58,20 @@ The requested file-rate experiment must call public setSpeechRate before synthes
 record the requested multiplier and acceptance/rejection, and never claim acceptance
 proves a speed change. Keep the selector separate from SDK preview, reset the rate
 explicitly for each owned connection, and preserve unmodified provider PCM/WAV.
+The prototype service supports discovered offline en-US star voices only. Keep its
+backend independent of settings. Pin the owned TextToSpeech client's default to
+Google and use GoogleTtsContext to refuse non-Google direct bindings. Modern
+manager-mediated binds bypass Context.bindService; never rely on that guard alone
+to prevent recursive binding to this bridge. Report the real system preference
+separately, without changing it. The public API cannot query actual engine identity.
+All Android SynthesisCallback calls must stay on the original synthesis thread; bound each
+buffer by callback.maxBufferSize and actual PCM frame size. Propagate reader rate
+50..200% without clamping, require normal pitch, and report unsupported requests.
+Reader text/audio must never enter feasibility captures, preferences, or logs.
+Delete transient reader WAVs after every result/cancellation and clean only scoped
+reader-*.wav orphans at service startup. Persist only an explicitly selected US
+default voice/locale. A service build is not proof of Android/@Voice compatibility;
+follow docs/reader-prototype.md and record device results in docs/feasibility.md.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider

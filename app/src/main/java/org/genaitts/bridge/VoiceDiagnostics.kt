@@ -19,7 +19,8 @@ internal data class DiagnosticVoice(
 /**
  * Independent Android engine observation. Null [voices] means the catalog could not be read;
  * an empty list means a successful empty response. [defaultEngine] is the system preference,
- * not proof of the connected engine. [registeredEngines] contains visible TTS service packages.
+ * not proof of the connected engine. [registeredEngines] contains visible TTS service packages;
+ * the Android implementation pins its client fallback default to Google and refuses other direct binds.
  */
 internal data class EngineCatalog(
   val status: String,
@@ -83,7 +84,7 @@ internal data class VoiceDiagnostics(
     fun field(name: String, value: Any?) {
       append(name).append('=').append(escape(value?.toString() ?: "unknown")).append('\n')
     }
-    field("report_version", 2)
+    field("report_version", 3)
     field("app_version", appVersion)
     field("mlkit_sdk", "com.google.mlkit:genai-text-to-speech:1.0.0-alpha1")
     field("voice_fallback_enabled", false)
@@ -117,7 +118,8 @@ internal data class VoiceDiagnostics(
         .append(" network=").append(voice.networkRequired)
         .append(" not_installed=").append(voice.notInstalled).append('\n')
     }
-    field("probe_note", "Independent read-only connection; Android may fall back if Google binding fails. " +
+    field("probe_note", "Independent read-only connection; client fallback default pinned to Google; " +
+      "non-Google direct bindings are refused. " +
       "The system default is not proof of the bound engine. Name matches do not prove synthesis works.")
   }
 

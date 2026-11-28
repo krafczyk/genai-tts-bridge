@@ -73,13 +73,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A file-only Android experiment captures provider format and an actual synthesized WAV; it does
  * not play that file. Text bundles and successful WAV files can be saved with the document picker.
  * A requested-rate selector applies only to the file experiment; acceptance alone does not prove effect.
- * This activity does not register an Android TTS engine.
+ * An explicit settings action persists the prototype service's US-English default voice.
+ * Service-owned reader work is independent and is never stopped by this activity's lifecycle.
  */
 class TextToSpeechActivity : ComponentActivity() {
   private lateinit var speechSynthesizer: SpeechSynthesizer
   private lateinit var inputText: TextInputEditText
   private lateinit var submitButton: Button
   private lateinit var fileSynthesisButton: Button
+  private lateinit var defaultVoiceButton: Button
   private lateinit var fileSpeechRateSpinner: Spinner
   private val fileSpeechRates = listOf(0.9f, 1.0f, 1.2f, 1.4f, 1.6f, 2.0f)
   private lateinit var queryVoicesButton: Button
@@ -137,6 +139,7 @@ class TextToSpeechActivity : ComponentActivity() {
     inputText = findViewById(R.id.input_text)
     submitButton = findViewById(R.id.submit_button)
     fileSynthesisButton = findViewById(R.id.file_synthesis_button)
+    defaultVoiceButton = findViewById(R.id.default_voice_button)
     fileSpeechRateSpinner = findViewById(R.id.file_speech_rate)
     fileSpeechRateSpinner.adapter = ArrayAdapter(
       this, android.R.layout.simple_spinner_item,
@@ -174,6 +177,7 @@ class TextToSpeechActivity : ComponentActivity() {
     queryVoicesButton.setOnClickListener { launchOperation { queryVoices() } }
     submitButton.setOnClickListener { speakText() }
     fileSynthesisButton.setOnClickListener { synthesizeFile() }
+    defaultVoiceButton.setOnClickListener { launchOperation { saveDefaultVoice() } }
     diagnosticsButton.setOnClickListener { launchOperation { copyDiagnostics() } }
     prepareVoiceButton.setOnClickListener { launchOperation { prepareSelectedVoice() } }
     shareCaptureButton.setOnClickListener { showCaptureExportOptions() }
@@ -305,6 +309,23 @@ class TextToSpeechActivity : ComponentActivity() {
     voicesListView.clearChoices()
     val position = voicesList.indexOfFirst { it.key() == voice?.key() }
     if (position >= 0) voicesListView.setItemChecked(position, true)
+    defaultVoiceButton.isEnabled = operationJob?.isCompleted != false && pendingCaptureExport == null &&
+      voice?.locale == Locale.US
+  }
+
+  private suspend fun saveDefaultVoice() {
+    val voice = selectedVoice ?: return
+    if (voice.locale != Locale.US || !isBridgeVoiceName(voice.name)) {
+      statusText.setText(R.string.text_engine_us_only)
+      return
+    }
+    if (withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(voice) } != FeatureStatus.AVAILABLE) {
+      statusText.setText(R.string.text_voice_not_ready)
+      return
+    }
+    val saved = VoicePreferences(this).setDefault(voice.name, voice.locale.toLanguageTag())
+    statusText.text = if (saved) getString(R.string.text_engine_default_saved, voice.name)
+      else getString(R.string.text_engine_default_failed)
   }
 
   private fun updateVoiceLabel(voice: VoiceInfo, label: String) {
@@ -671,6 +692,7 @@ class TextToSpeechActivity : ComponentActivity() {
     val controlsBusy = busy || pendingCaptureExport != null
     submitButton.isEnabled = !controlsBusy
     fileSynthesisButton.isEnabled = !controlsBusy && selectedVoice != null
+    defaultVoiceButton.isEnabled = !controlsBusy && selectedVoice?.locale == Locale.US
     fileSpeechRateSpinner.isEnabled = !controlsBusy
     queryVoicesButton.isEnabled = !controlsBusy
     voicesListView.isEnabled = !controlsBusy

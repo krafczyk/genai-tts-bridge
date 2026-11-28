@@ -66,53 +66,63 @@ to the owner. Detailed star02 evidence includes format, faster-than-playback
 completion, offline synthesis, promptly-screen-locked completion, cancellation,
 and recovery. See the [recorded decision](../feasibility.md#exit-decision).
 
-## Intended architecture after feasibility
+## Prototype architecture after feasibility — 0.2.0
 
 ```text
-External readers -> GenAITtsService ----+
-                                      +-> GenAIBackend -> ML Kit / Android TTS
-TextToSpeechActivity ------------------+                     |
-                                                Google Speech Recognition
-                                                & Synthesis / device models
+External readers -> GenAITtsService -> ReaderSynthesis -> GenAIBackend
+                                                            |
+TextToSpeechActivity file captures -> shared exact-voice/rate preparation
+                                                            |
+                                    guarded Google Android TTS connection
+                                      synthesizeToFile / format / PCM
+
+TextToSpeechActivity model tools -> ML Kit discovery/status/downloads
 ```
 
 The feasibility result selects ML Kit for voice/model management as needed and
 an explicitly Google-bound public Android `synthesizeToFile()` connection for
 silent synthesis and actual format/PCM callbacks. Do not use the SDK's `speak()`
 preview path for service synthesis or bind to the bridge's own system-default
-engine. This is the intended post-gate implementation, not an existing backend.
+engine. The 0.2.0 prototype implements the native provider layer with a reusable
+backend and per-operation connections. Broader model-management extraction remains
+future work; the activity retains its separately owned SDK client.
 
 Retain and simplify `TextToSpeechActivity.kt` and its layout. Remove recognition,
-translation, and earcons. Eventually add `GenAIBackend.kt`, `GenAITtsService.kt`,
-`VoicePreferences.kt`, and `res/xml/tts_engine.xml`.
+translation, and earcons. `GenAIBackend.kt`, `GenAITtsService.kt`,
+`VoicePreferences.kt`, and `res/xml/tts_engine.xml` are now present.
 
-### Shared backend (future)
+### Shared provider layer (prototype)
 
-Proposed internal surface, adapted to actual SDK signatures:
+Current reader boundary; activity capture shares exact voice/rate preparation:
 
 ```kotlin
-class GenAIBackend : AutoCloseable {
-    fun getVoices(locale: Locale): List<VoiceInfo>
-    fun checkStatus(voice: VoiceInfo): Int
-    fun download(voice: VoiceInfo): Flow<DownloadStatus>
-    fun synthesize(text: String, voice: VoiceInfo): Flow<ByteArray>
-    fun stop()
-    override fun close()
+interface ReaderBackend {
+    suspend fun voices(): List<BridgeVoice>
+    fun synthesize(text: String, voice: String, rate: Float): Flow<FileSynthesisEvent>
 }
 ```
 
-- Reuse a long-lived synthesizer per owner and discover voices dynamically.
+- Reuse the backend per owner and discover voices dynamically. The first prototype
+  opens/closes a Google connection per operation for simple isolated ownership;
+  long-lived provider connection reuse is a future latency improvement.
 - Disable automatic fallback; never silently substitute voices.
-- Serialize synthesis and support cancellation from another thread.
-- Map SDK errors to Android TTS errors.
+- `ReaderSynthesis` serializes active work and supports Stop/close from another thread.
+- Map provider, storage, request, output, timeout, and cancellation errors to Android TTS errors.
 - Never log user-provided text in release builds.
 - Separate activity/service ownership so closing settings cannot interrupt service speech.
 
-### Android TTS service (future)
+### Android TTS service (prototype)
 
 Export `.GenAITtsService` with `android.intent.action.TTS_SERVICE`, the default
 category, and `android.speech.tts` metadata pointing to `@xml/tts_engine`.
-The XML must declare `org.genaitts.bridge.TextToSpeechActivity` as settingsActivity.
+The XML declares `org.genaitts.bridge.TextToSpeechActivity` as settingsActivity.
+Standard check-data/sample-text activities respond to Android setup requests;
+install-data opens settings. The prototype exposes only dynamically discovered
+offline US star voices. The owned client pins its fallback default to Google;
+`GoogleTtsContext` additionally refuses non-Google direct bindings. This prevents
+recursive routing into this bridge, including newer Android's manager-mediated
+connections which bypass Context.bindService. No actual-bound-engine identity
+query exists in the public API; exact voice checks remain required.
 
 | Method | Responsibility |
 | --- | --- |
@@ -139,6 +149,8 @@ Retain locale selection, voice discovery, downloads, and preview. Add model stat
 Stop, and a shortcut to Android TTS settings. Preserve preview text after synthesis
 for voice comparisons. After feasibility, persist default voice and locale using
 `SharedPreferences` and allow explicitly setting a selected voice as default.
+The 0.2.0 settings action implements this for US English only; other audition
+locales remain available for experiments but cannot become service defaults.
 Show dynamically discovered voices rather than hard-coding names or gender/pitch.
 
 ## Implementation checklist
@@ -154,15 +166,15 @@ Show dynamically discovered voices rather than hard-coding names or gender/pitch
 
 - [x] Extract and rename the sample project.
 - [x] Remove recognition, translation, and earcons.
-- [ ] Extract shared synthesis backend after the feasibility gate.
-- [ ] Persist default voice and locale.
+- [x] Extract shared synthesis provider layer after the feasibility gate (native reader backend and shared exact selection/rate preparation).
+- [x] Persist default voice and locale (explicit US-English prototype settings action).
 
 ### Sprint 2 — TTS integration
 
-- [ ] Register Android TTS service.
-- [ ] Implement synchronous synthesis adapter.
-- [ ] Implement service cancellation and error handling.
-- [ ] Expose installed voices through Android.
+- [x] Register Android TTS service (0.2.0; device selection test pending).
+- [x] Implement synchronous synthesis adapter (thread/frame/buffer/terminal contracts unit-tested).
+- [x] Implement service cancellation and error handling (concurrent Stop/recovery unit-tested).
+- [x] Expose discovered offline US voices through Android with provider installation flags (device test pending).
 
 ### Sprint 3 — reader integration
 
@@ -181,11 +193,13 @@ Show dynamically discovered voices rather than hard-coding names or gender/pitch
 The owner requested a modest native speech-rate experiment after feasibility.
 Version 0.1.7 tests public Android `setSpeechRate()` with 0.9×/1.0×/1.2× file
 requests; owner listening and verified captures demonstrate a duration/pace effect
-for star02 on the tested phone. Other voices, broader rates, exact scaling, and
-the provider maximum remain unverified. This is not implemented reader-rate
-forwarding or a persistent speed preference. Version 0.1.8 adds requested 1.4×,
-1.6×, and 2.0× for a wider controlled comparison; their device effects remain
-unverified and 2.0× is an application test bound, not a documented provider maximum.
+for star02 on the tested phone. Other voices, rates above 2.0×, exact scaling, and
+the provider maximum remain unverified. Version 0.2.0 forwards Android reader rate
+50..200% without clamping; no persistent rate preference or pitch adjustment is
+implemented. Reader-rate behavior still requires integration testing. Version 0.1.8 adds requested 1.4×,
+1.6×, and 2.0× for a wider comparison; owner listening and verified captures show
+continued duration/pace changes through 2.0× using the earlier 1.0× baseline.
+2.0× remains an application test bound, not a documented provider maximum.
 Defer pitch adjustment, word highlighting, text normalization, and custom audio
 processing until basic narration works. The initial 320–580 LOC
 estimate for a post-feasibility bridge excludes tests/documentation and is not a

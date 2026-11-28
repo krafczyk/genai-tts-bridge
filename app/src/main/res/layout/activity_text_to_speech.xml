@@ -47,6 +47,13 @@
         android:text="@string/text_no_voice_selected"
         android:textStyle="bold" />
 
+    <Button
+        android:id="@+id/default_voice_button"
+        android:layout_below="@id/selected_voice_text"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:text="@string/button_engine_default" />
+
     <!-- Buttons at the bottom -->
     <LinearLayout
         android:id="@+id/synthesis_controls"
@@ -215,7 +222,7 @@
     <!-- ListView fills the middle space -->
     <ListView
         android:id="@+id/voices_list_view"
-        android:layout_below="@id/selected_voice_text"
+        android:layout_below="@id/default_voice_button"
         android:layout_above="@id/status_layout"
         android:layout_height="match_parent"
         android:layout_width="match_parent"

@@ -5,14 +5,19 @@ GenAI speech synthesis through Android's standard `TextToSpeech` API.
 
 **Milestone 0 — synthesis feasibility: passed on the tested S25 Ultra.** The
 application discovers voices, downloads models, auditions speech, and captures
-emitted audio and timing data. It is not yet a system TTS engine and cannot yet be selected in @Voice Aloud
-Reader. Public Android file synthesis has produced the same audio as the GenAI
-preview without audible playback on the tested S25 Ultra. All eight voices rendered
+emitted audio and timing data. **Version 0.2.0 adds an experimental US-English
+Android TTS engine for Android/@Voice testing.** Reader compatibility remains
+unverified until the first phone test. Public Android file synthesis produced the
+same audio as the GenAI preview without audible playback on the tested S25 Ultra. All eight voices rendered
 correctly according to the owner; the evidence and next integration work are
 tracked in the [feasibility guide](docs/feasibility.md).
 
 ## What is included
 
+- An experimental standard Android TTS service exposing discovered offline US GenAI
+  voices, exact voice selection, reader-requested speed, synchronous PCM output,
+  and Stop/recovery. See the [reader prototype guide](docs/reader-prototype.md).
+- An explicit **Use selected voice as engine default** settings action for en-US.
 - Google's TTS quickstart, extracted into a standalone Kotlin/Groovy Gradle project.
 - Locale selection, dynamic voice discovery, and model availability/downloads.
 - Exact-voice selection with automatic fallback disabled.
@@ -25,12 +30,13 @@ tracked in the [feasibility guide](docs/feasibility.md).
 - **Test file synthesis** using public Android APIs, with provider-reported format and a separately
   saveable audio file; silent, complete star02 output verified on the tested S25 Ultra.
 - A requested file-rate selector (0.9×, 1.0×, 1.2×, 1.4×, 1.6×, 2.0×) for testing
-  native Google speed control; star02 captures confirm an effect at 0.9×/1.0×/1.2×.
+  native Google speed control; star02 captures confirm progressively changing pace
+  across the six tested settings on the reporting phone.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
 
 The original recognition, translation, and earcon demos have been removed.
-Shared-backend extraction, persistent default preferences, the TTS service, reader
-integration, and release APK publication are future milestones. See the
+Android/@Voice device verification, long-running reader tests, broader locale/pitch
+support, and release APK publication remain future work. See the
 [implementation spec and checklist](docs/plans/implementation-spec.md).
 
 ## Requirements
@@ -68,6 +74,21 @@ Build outputs default to `/tmp/opencode/genai-tts-bridge/build`; set
 Android Studio. Gradle caches follow `GRADLE_USER_HOME`; the shell command above
 also relocates the project cache. Debug signing uses Android's local debug key;
 no release signing keys or voice models are included.
+
+## Try the Android / @Voice prototype (0.2.0)
+
+Query `en-US`, select an installed voice, and tap **Use selected voice as engine
+default**. Select **GenAI TTS Bridge** in Android TTS settings and try the sample,
+then select it in @Voice. Keep pitch normal; use the reader's rate setting within
+0.5–2.0×. The file-test rate selector is separate. Follow the
+[step-by-step phone protocol](docs/reader-prototype.md) for setup, Stop/recovery,
+and follow-up reader checks. Successful earlier file tests are not a service test.
+
+Reader synthesis uses real PCM through an independent Google-targeted connection,
+with its client default pinned to Google to prevent fallback into the bridge.
+It never invokes SDK preview playback. Reader text/audio is not logged or captured.
+Temporary provider WAVs are deleted after requests, with
+scoped orphan cleanup at service startup. Android owns playback and queueing.
 
 ## Audition and capture
 
@@ -163,12 +184,16 @@ apply it differently for GenAI voices. Compare actual audio duration/content,
 not the time the synthesis operation takes. Exact reciprocal duration scaling
 is not required. On the tested phone, star02's 120-character passage measured
 7.427 s at 0.9×, 7.080 s at 1.0×, and 5.763 s at 1.2×; the owner also heard the
-pace change. This verifies an effect for these settings, not an exact multiplier
-or all-voice guarantee. See the [rate comparison evidence](docs/feasibility.md#verified-rate-comparison--star02).
+pace change. The follow-up measured 4.930 s at 1.4×, 4.327 s at 1.6×, and
+3.488 s at 2.0×, with successful owner-reported speech and no observed duration
+plateau through 2.0×. These comparisons use the earlier 1.0× capture; no new
+baseline was supplied in the higher-rate batch. This verifies an effect for the
+tested settings, not an exact multiplier or all-voice guarantee. See the
+[rate comparison evidence](docs/feasibility.md#verified-rate-comparison--star02).
 Android documents 0.5/1.0/2.0 as examples but does not specify an upper limit;
 the ML Kit GenAI guide documents no rate range. The selector's 2.0× maximum is
 an experiment choice, not an established Google provider maximum. Rates above
-1.2× remain unverified on the phone until the expanded comparison is complete.
+2.0× and other voices' rate behavior remain unverified.
 
 ### Export a capture for audio analysis (0.1.5 and later)
 
@@ -322,9 +347,9 @@ correct rendering for all eight voices; recovery after cancellation succeeded wi
 a complete long request whose audio exactly matches the earlier known-good long
 WAV. Stop latency remains unmeasured. See
 [evidence and open questions](docs/feasibility.md).
-**The feasibility gate has passed for the tested device.** Next is shared-backend
-and Android TTS-service implementation using the public Google-bound file-synthesis
-path. Detailed offline/screen-off/cancellation evidence is for star02, not every
+**The feasibility gate has passed for the tested device.** Version 0.2.0 implements
+a prototype backend and Android service using the public Google-bound file-synthesis
+path. Detailed activity-only offline/screen-off/cancellation evidence is for star02, not every
 voice. Android/@Voice integration, service lifecycle and queue handling, deep-sleep
 behavior, and 30-minute narration remain to be tested after implementation.
 

@@ -67,21 +67,8 @@ internal suspend fun runFileSynthesisExperiment(
       if (!speechRate.isFinite() || speechRate !in 0.5f..2.0f) fail("invalid_speech_rate")
       check(output.createNewFile()) { "Destination already exists" }
       withTimeoutOrNull(timeoutMillis) {
-        val catalog = engine.read()
-        if (catalog.status != "INITIALIZED" || catalog.voices == null) fail("catalog_unavailable")
-        val matches = catalog.voices.filter {
-          it.name.removeSuffix("-local").equals(name, ignoreCase = true) &&
-            it.locale.equals(locale, ignoreCase = true) && !it.networkRequired
-        }
-        if (matches.isEmpty()) fail("voice_not_found")
-        if (matches.size != 1) fail("ambiguous_voice")
-        val target = matches.single()
-        capture.platformVoice = target.name
-        if (target.notInstalled) capture.status("PLATFORM_NOT_INSTALLED_FLAG")
-        if (!engine.requestVoice(target)) fail("selection_rejected")
-        capture.status("EXACT_VOICE_SELECTED")
-        if (!engine.requestSpeechRate(speechRate)) fail("speech_rate_rejected")
-        capture.status("SPEECH_RATE_ACCEPTED_$speechRate")
+        prepareFileSynthesis(engine, name, locale, speechRate,
+          selected = { capture.platformVoice = it.name }, status = capture::status)
         var format: CaptureAudioFormat? = null
         var done = false
         engine.synthesizeToFile(text, output).takeWhile { event ->
@@ -120,7 +107,10 @@ internal suspend fun runFileSynthesisExperiment(
       throw cancelled
     } catch (error: Exception) {
       primaryFailure = error
-      if (capture.outcome == "interrupted") capture.outcome = "failed"
+      if (capture.outcome == "interrupted") {
+        capture.outcome = if (error is FileSynthesisFailure) error.result else "failed"
+        if (error is FileSynthesisFailure) capture.status(error.result.uppercase())
+      }
       throw error
     } finally {
       try {

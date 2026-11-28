@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+package org.genaitts.bridge
+
+import android.os.Looper
+import android.os.SystemClock
+import android.speech.tts.SynthesisCallback
+import android.speech.tts.SynthesisRequest
+import android.speech.tts.TextToSpeech
+import android.speech.tts.TextToSpeechService
+import android.speech.tts.Voice
+import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+/**
+ * Experimental US-English Android TTS engine using silent, exact Google GenAI file synthesis.
+ * Owns its backend independently of settings. Android owns queueing, output playback/focus, and
+ * client file output; this service forwards actual format and frame-aligned PCM synchronously on
+ * the synthesis thread. Reader rate 50..200% is forwarded, other rates/non-normal pitch fail.
+ * No reader text/audio is logged or retained as a capture; transient provider WAVs are deleted.
+ * Voice discovery uses Google's live offline US star catalog, not the system default or SDK preview.
+ * Real reader/device compatibility remains subject to hardware verification.
+ */
+class GenAITtsService : TextToSpeechService() {
+  private lateinit var backend: GenAIBackend
+  private lateinit var synthesis: ReaderSynthesis
+  private lateinit var preferences: VoicePreferences
+  private val lifetime = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val catalogLock = Any()
+  @Volatile private var cachedVoices = emptyList<BridgeVoice>()
+  @Volatile private var catalogTime = 0L
+  private var storageReady = false
+
+  /** Initializes service-owned resources before accepting Android requests; does not download models. */
+  override fun onCreate() {
+    preferences = VoicePreferences(this)
+    backend = GenAIBackend({ AndroidVoiceCatalogProbe(applicationContext) }, File(noBackupFilesDir, "reader-audio"))
+    storageReady = try { backend.clearOrphans(); true } catch (_: Exception) { false }
+    synthesis = ReaderSynthesis(backend, maxInputLength = TextToSpeech.getMaxSpeechInputLength())
+    super.onCreate()
+    lifetime.launch { catalog() }
+  }
+
+  /** Cancels only service work; settings owns its own clients and remains unaffected. */
+  override fun onDestroy() {
+    synthesis.close()
+    lifetime.cancel()
+    super.onDestroy()
+  }
+
+  /** Returns the declared US-English language using Android's ISO3 convention. */
+  override fun onGetLanguage(): Array<String> = arrayOf("eng", "USA", "")
+
+  /** Reports prototype language support; model installation is checked separately by actual requests. */
+  override fun onIsLanguageAvailable(lang: String, country: String, variant: String): Int =
+    readerLanguageSupport(lang, country, variant)
+
+  /** Loads only the supported locale; returns missing data if no usable catalog is discoverable. */
+  override fun onLoadLanguage(lang: String, country: String, variant: String): Int {
+    val supported = readerLanguageSupport(lang, country, variant)
+    return if (supported < 0) supported else if (catalog().isEmpty()) TextToSpeech.LANG_MISSING_DATA else supported
+  }
+
+  /** Copies dynamically discovered US GenAI voices and provider missing-data flags for Android clients. */
+  override fun onGetVoices(): List<Voice> = catalog(refresh = true).map {
+    Voice(it.name, Locale.US, Voice.QUALITY_HIGH, Voice.LATENCY_NORMAL, false,
+      if (it.notInstalled) setOf(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) else emptySet())
+  }
+
+  /** Returns explicit saved default, or the first discovered voice for an unconfigured engine. */
+  override fun onGetDefaultVoiceNameFor(lang: String, country: String, variant: String): String? =
+    if (readerLanguageSupport(lang, country, variant) < 0) null
+    else readerVoice(catalog(), null, preferences.defaultVoice())?.name
+
+  /** Validates the exact exposed identifier; no selection, download, or preference mutation occurs. */
+  override fun onIsValidVoiceName(voiceName: String): Int =
+    if (catalog().any { it.name == voiceName }) TextToSpeech.SUCCESS else TextToSpeech.ERROR
+
+  /** Accepts only an exposed exact voice; a later request verifies provider selection/readiness again. */
+  override fun onLoadVoice(voiceName: String): Int = onIsValidVoiceName(voiceName)
+
+  /** Cancels active synthesis from Android's concurrent Stop callback without touching settings. */
+  override fun onStop() { synthesis.stop() }
+
+  /** Adapts one Android request; every SynthesisCallback call stays on this original synthesis thread. */
+  override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback) {
+    if (!storageReady) {
+      callback.error(TextToSpeech.ERROR_OUTPUT)
+      return
+    }
+    synthesis.synthesize(
+      ReaderRequest(request.charSequenceText?.toString().orEmpty(), request.voiceName, preferences.defaultVoice(),
+        request.language.orEmpty(), request.country.orEmpty(), request.variant.orEmpty(), request.speechRate, request.pitch),
+      object : ReaderOutput {
+        override val maxBufferSize: Int get() = callback.maxBufferSize
+        override val finished: Boolean get() = callback.hasFinished()
+        override fun start(format: CaptureAudioFormat): Boolean =
+          callback.start(format.sampleRateHz, androidPcmEncoding(format), format.channels) == TextToSpeech.SUCCESS
+        override fun audio(bytes: ByteArray, offset: Int, length: Int): Boolean =
+          callback.audioAvailable(bytes, offset, length) == TextToSpeech.SUCCESS
+        override fun done(): Boolean = callback.done() == TextToSpeech.SUCCESS
+        override fun error(code: Int) { callback.error(code) }
+      },
+    )
+  }
+
+  private fun catalog(refresh: Boolean = false): List<BridgeVoice> {
+    // Main-thread callbacks must not block the looper needed by Google TTS initialization.
+    if (Looper.myLooper() == Looper.getMainLooper()) return cachedVoices
+    synchronized(catalogLock) {
+      if (!refresh && catalogTime != 0L && SystemClock.elapsedRealtime() - catalogTime < 15_000) return cachedVoices
+      cachedVoices = try { runBlocking(lifetime.coroutineContext) { backend.voices() } }
+        catch (_: Exception) { emptyList() }
+      catalogTime = SystemClock.elapsedRealtime()
+      return cachedVoices
+    }
+  }
+}

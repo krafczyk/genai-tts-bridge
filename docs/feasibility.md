@@ -20,6 +20,11 @@ for star02; the other voices have owner-reported rendering evidence. Stop latenc
 is unmeasured. See the exit decision for the implementation boundary and remaining
 integration checks.
 
+Version **0.2.0 / code 10** now implements the first US-English Android TTS service
+prototype using that path. Android/@Voice integration is **pending device testing**;
+the activity-only gate pass is not upgraded to a reader compatibility claim. See
+the [reader prototype protocol](reader-prototype.md).
+
 The unmodified Google sample at commit
 `8cb8b8792b28568c59a8bf70cb7af94522ffa1f6` compiled successfully using its
 original build files, AGP 8.7.3, Kotlin 2.3.0, Gradle 8.9, JDK 21, and Android
@@ -763,14 +768,122 @@ Use a fresh 1.0× baseline and the same star02/default passage at 1.4×, 1.6×, 
 2.0×. Export each capture and WAV before the next request, including failure
 captures if a rate is rejected. Listen at normal player speed for intelligibility,
 complete text, pitch, and quality; compare actual durations for continued changes
-or apparent saturation. No local Android device is connected. Effects above 1.2×
-remain unverified, and 2.0× is not a documented Google provider maximum.
+or apparent saturation. At publication, no local Android device was connected and
+effects above 1.2× were unverified. Subsequent supplied captures are analyzed below;
+2.0× is not a documented Google provider maximum.
 
 Local 0.1.8 verification: all 22 focused file-experiment tests pass, including the
 existing request-order/metadata/unchanged-PCM comparison expanded to all six rate
 choices and the inclusive 2.0× boundary. All 69 JVM tests, assembleDebug, and
 lintDebug pass; lint has no errors and the same seven existing warnings. APK
-metadata confirms 0.1.8 / code 9. No higher-rate hardware result is claimed.
+metadata confirms 0.1.8 / code 9. These local checks did not establish hardware effects.
+
+### Verified higher-rate comparison — star02
+
+The owner reported that the expanded comparison worked and supplied three new
+captures in Downloads. Metadata identifies requested 1.4×, 1.6×, and 2.0×. No new
+1.0× capture was supplied in this batch; ratios below use the earlier controlled
+1.0× capture (`eb52ebfe30d7…`, 7.080 seconds), not a new baseline or synthesis time.
+
+All three bundles passed declared length, SHA-256, fixed-entry, and ZIP CRC checks:
+
+| Capture | Requested rate | Archive bytes | Archive SHA-256 |
+| --- | --- | ---: | --- |
+| `genai-tts-capture (9).txt` | 1.4× | 372,855 | `e06005d0ee05fec2dec64a6492f08e976fb8f2d58fc0f28d11ff84ecee1f26ce` |
+| `genai-tts-capture (10).txt` | 1.6× | 328,773 | `55a074527c61394ee8ba9eb512b47d23ec85bb64da24694733d56b665c993225` |
+| `genai-tts-capture (11).txt` | 2.0× | 268,348 | `92457625a74ae99601a2b929e330499f707101deb160bafe246d5d355f8b9d9e` |
+
+Every request completed with DONE, no recorded errors, exact
+`en-us-x-star02-local` / `en-US`, text length 120, and 24 kHz mono PCM16
+little-endian provider/WAV format. Each has 61 variable-sized, frame-aligned
+chunks with consistent counts/totals, a valid 44-byte RIFF/PCM header, and WAV
+data exactly matching callback PCM. Events are monotonic; exact voice selection
+and rate acceptance precede request acceptance. Independent `ffprobe` inspection
+agrees with the parsed WAV formats, durations, and sizes.
+
+| Requested rate | PCM bytes | Samples | Audio duration (s) | Pace vs earlier 1.0× | Total request elapsed (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.4× | 236,644 | 118,322 | 4.930083 | 1.436× | 2.501210 |
+| 1.6× | 207,684 | 103,842 | 4.326750 | 1.636× | 1.192772 |
+| 2.0× | 167,422 | 83,711 | 3.487958 | 2.030× | 1.257765 |
+
+PCM SHA-256 values are
+`fc8cb03b1be6d9cfe60a8230e344cb90957fce498e8e6028362adf4e79fe4a7e`
+(1.4×), `5a4a9b64a4a1360555b3d92b509d7b2a63a1328d5054d947da13b7f50a978913`
+(1.6×), and `ac0d536d146a6b9a74605c2b0f40c691e4a71eed53cecc2fd9d8d7e27d6f9354`
+(2.0×). Private artifacts remain outside Git beneath the corresponding archive-hash
+directories in `/tmp/opencode/genai-tts-bridge/device-captures/`.
+
+**Result:** progressively shorter audio plus the owner's successful listening
+report support a working rate effect at all six offered settings from 0.9× to
+2.0× for star02 on this phone. There is no observed duration plateau through the
+tested 2.0× request, which produces roughly half the earlier normal-duration
+audio. This establishes a useful tested setting, not a provider maximum, continuous
+range guarantee, exact scaling, or all-voice coverage. Full text and pitch/quality
+were not independently transcribed/measured. The new bundle metadata does not
+encode app/provider versions, network state, or screen state; this batch's
+association with the 0.1.8 test protocol comes from the owner's report.
+
+### First Android reader-service prototype — 0.2.0
+
+The owner requested a prototype usable from @Voice after the gate and speech-rate
+experiments. Version 0.2.0 registers `GenAITtsService` and engine settings metadata,
+provides check-data/sample-text responders and an install-data settings route, and
+adds explicit private persistence of the chosen en-US default voice/locale.
+
+The reader backend discovers Google's live offline US `star` descriptors without
+hard-coding the eight identifiers or invoking SDK preview/model downloads. It
+reuses the exact voice/rate preparation used by activity file captures, then
+streams provider format/audio/status through a synchronous adapter. Every Android
+callback remains on the original synthesis thread, with frame-aligned buffers
+bounded by `maxBufferSize`. Completion requires actual format, nonempty PCM, DONE,
+and successful provider cleanup; callback rejection, errors, timeout, unsupported
+input, and Stop cannot be relabelled successful. Android owns playback/queueing.
+
+Reader rate 50..200% is forwarded to native `setSpeechRate()`; other rates and
+non-normal pitch fail explicitly rather than being silently clamped/ignored.
+The service owns independent connections, so closing settings cannot close an
+active reader connection. The owned public TextToSpeech client's fallback default
+is pinned to Google, and a context wrapper additionally refuses implicit/non-Google
+direct binds. Modern Android manager-mediated sessions bypass Context.bindService,
+so the context guard alone is insufficient. The pinned default prevents a fallback
+into this bridge; no system preference is changed. There is still no public query
+for the actual connected engine's identity. Exact offline GenAI voice validation
+remains mandatory. The independent diagnostic probe uses the same protections and
+reports the real system default through public Settings.Secure; diagnostic report
+version 3 distinguishes these protections from the earlier constructor-only risk.
+This distinction was checked against AOSP's public
+[TextToSpeech framework source](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/core/java/android/speech/tts/TextToSpeech.java)
+(`initTts`, `DirectConnection`, and `SystemConnection`); real-device default-engine
+switching remains part of the first prototype test.
+
+Reader requests never create feasibility captures or persist/log text. A scoped
+private transient provider WAV is deleted after success/error/cancellation, and
+only `reader-*.wav` orphans are removed at service startup after process death.
+The prototype uses per-operation connections rather than a long-lived provider
+client; startup overhead is accepted for this first ownership-correct integration.
+No wake lock or foreground-service change is used to claim background reliability.
+
+The prior file/audio/device results remain valid for the explicit activity tests.
+Android TTS preview, @Voice selection/playback/rate/Stop, reader file output,
+screen-off/offline queue behavior, audio interruption, and 30-minute narration
+remain unverified. Follow `docs/reader-prototype.md`; exporting an old activity
+capture does not provide evidence for a service request.
+
+Local verification: all **93 JVM tests** pass across nine suites, including 24 new
+backend/reader tests. The 53-test affected-subsystem run also passes. Tests cover
+callback calling-thread ownership across dispatched provider work, every PCM byte,
+mono/stereo frame/buffer alignment, invalid/changed/missing format, incomplete
+streams, callback rejection, exact/default/missing voice resolution, language and
+rate/pitch validation, provider/storage errors, timeout and concurrent Stop/recovery,
+overlapping/closed requests, Google-only binding destination rules, independent
+connections, cancellation cleanup, empty files, and scoped orphan deletion.
+assembleDebug and lintDebug pass. Lint has no errors: seven existing warnings
+remain, plus ExportedService for the intentionally public standard TTS binding
+needed by ordinary reader apps. No signature binding permission is added that
+would prevent those clients from connecting. APK inspection confirms 0.2.0 /
+code 10, min/target 26/35, the exported TTS service and settings XML, and all three
+voice-data/sample/install actions. No real Android/@Voice runtime test ran locally.
 
 ## Device protocol
 

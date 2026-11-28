@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.io.File
@@ -21,8 +22,11 @@ import kotlinx.coroutines.withContext
 /**
  * Public-API Android connection using an application [context]. [read] only inspects catalogs;
  * [requestVoice] explicitly selects one exact voice to trigger its documented data download.
- * Requests Google after checking registration. Android may fall back on binding failure, so the
- * report distinguishes requested/default engines and preparation refuses absent/ambiguous voices.
+ * Requests Google after checking registration. The owned client's fallback default is pinned to
+ * Google, and a guarded context also rejects non-Google direct binds. This prevents recursion into
+ * the bridge on both legacy and manager-mediated Android paths. The public API cannot query actual
+ * bound-engine identity; selection still requires an exact offline voice and reports the real system
+ * preference separately. No system setting is changed.
  * [requestSpeechRate] requests a per-connection rate; acceptance is not proof of audible effect.
  * [synthesizeToFile] is an explicit file-only experiment with provider format/audio callbacks;
  * it never calls speak, plays a file, or changes system settings. Owns a connection until [close].
@@ -45,7 +49,11 @@ internal class AndroidVoiceCatalogProbe(private val context: Context) : FileSynt
     if (GOOGLE_TTS_PACKAGE !in registered) {
       return@withContext EngineCatalog("GOOGLE_ENGINE_NOT_REGISTERED", registeredEngines = registered)
     }
-    val client = engine ?: TextToSpeech(context, { initialized.complete(it) }, GOOGLE_TTS_PACKAGE)
+    val client = engine ?: object : TextToSpeech(
+      GoogleTtsContext(context), { initialized.complete(it) }, GOOGLE_TTS_PACKAGE,
+    ) {
+      override fun getDefaultEngine(): String = GOOGLE_TTS_PACKAGE
+    }
       .also { engine = it }
     val status = initialized.await()
     if (status != TextToSpeech.SUCCESS) {
@@ -54,7 +62,7 @@ internal class AndroidVoiceCatalogProbe(private val context: Context) : FileSynt
     withContext(Dispatchers.IO) {
       EngineCatalog(
         status = "INITIALIZED",
-        defaultEngine = client.defaultEngine,
+        defaultEngine = Settings.Secure.getString(context.contentResolver, Settings.Secure.TTS_DEFAULT_SYNTH),
         registeredEngines = registered,
         voices = client.voices?.map {
           DiagnosticVoice(

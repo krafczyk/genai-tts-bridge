@@ -22,6 +22,10 @@
     <string name="default_preview_text">The morning was clear and bright. A gentle breeze stirred the leaves, and somewhere in the distance, a church bell rang.</string>
     <string name="button_submit">Preview and capture</string>
     <string name="button_file_synthesis">Test file synthesis</string>
+    <string name="button_engine_default">Use selected voice as engine default</string>
+    <string name="text_engine_us_only">The prototype TTS service currently supports en-US GenAI voices only.</string>
+    <string name="text_engine_default_saved">Engine default saved: %1$s (en-US). Readers may need to reselect this engine or restart to refresh their cached voice. Reader speed is controlled in the reader.</string>
+    <string name="text_engine_default_failed">Could not durably save the engine default. Please retry.</string>
     <string name="label_file_speech_rate">Requested file rate (test only)</string>
     <string name="file_speech_rate_option">%1$.1f×</string>
     <string name="text_file_synthesizing">Testing file synthesis at requested rate %1$.1f× (up to two minutes). Google may ignore the rate. No speech should play.</string>
@@ -57,7 +61,7 @@
     <string name="diagnostics_clipboard_label">GenAI TTS Bridge diagnostics</string>
     <string name="text_collecting_diagnostics">Reading speech-provider versions and voice catalogs…</string>
     <string name="text_diagnostics_copied">Diagnostics copied. Paste the report into your bug report or conversation. It contains device/version/voice metadata, without preview text or audio.</string>
-    <string name="text_idle">Milestone 0: query voices, select one to install, then preview. No system TTS engine yet. Captures are stored privately on this device.</string>
+    <string name="text_idle">Experimental en-US TTS engine available. Query voices, install/select one, and set it as engine default. Choose GenAI TTS Bridge in Android or your reader. Preview/file tests create private captures; reader requests do not.</string>
     <string name="text_found_voices">Voices found for %2$s: %1$d. Select a voice to check or download its model.</string>
     <string name="text_no_voices">No voices found. Check device support, locale, and the installed Google Speech Recognition &amp; Synthesis app.</string>
     <string name="text_invalid_locale">Enter a valid BCP 47 locale, such as en-US.</string>

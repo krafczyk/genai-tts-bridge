@@ -17,7 +17,8 @@ class VoiceDiagnosticsTest {
     assertTrue(report.contains("sdk_name_match_count=0\n"))
     assertTrue(report.contains("google_engine_registered=true\n"))
     assertTrue(report.contains("system_default_engine=com.samsung.tts\n"))
-    assertTrue(report.contains("Android may fall back if Google binding fails"))
+    assertTrue(report.contains("client fallback default pinned to Google"))
+    assertTrue(report.contains("non-Google direct bindings are refused"))
   }
 
   @Test fun comparesFullVoiceNamesRemovingOnlyTerminalLocalSuffix() {
@@ -37,7 +38,7 @@ class VoiceDiagnosticsTest {
     val report = diagnostic(EngineCatalog("INITIALIZED", voices = listOf(
       voice("en-us-x-star02-local", notInstalled = true),
     ))).copy(lastPreparation = "TIMED_OUT").render()
-    assertTrue(report.contains("report_version=2\n"))
+    assertTrue(report.contains("report_version=3\n"))
     assertTrue(report.contains("sdk_model_status=AVAILABLE (3)\n"))
     assertTrue(report.contains("sdk_name_match_count=1\n"))
     assertTrue(report.contains("last_selected_voice_error=-9\n"))
