@@ -683,7 +683,8 @@ each capture before another request. Play saved files at normal player speed;
 compare their audio durations, complete speech, voice identity, pitch, and quality.
 The earlier captures have no requested-rate field and are not a controlled 1.0×
 baseline. Do not infer a speed change from synthesis elapsed time or setter success.
-No device is connected locally; native speed control remains **unverified**.
+At publication, no device was connected locally and native speed control remained
+unverified. Subsequent owner-supplied rate captures are analyzed below.
 
 Local 0.1.7 verification: the focused experiment/capture suites pass (26 tests),
 all 69 JVM tests pass, and assembleDebug/lintDebug pass. New coverage verifies
@@ -693,8 +694,83 @@ fallback, setter exceptions without private messages, and cancellation during
 the rate request. SDK-only captures omit the field. APK inspection confirms
 0.1.7 / code 8 and minimum/target API 26/35. Lint has no errors; existing warnings
 concern pinned dependencies, backup rules, and the document writer's stream-close
-analysis. The selector's real-device UI/recreation and actual GenAI rate effects
-await the owner's comparison; no rate-adjusted device result is claimed.
+analysis. These local checks did not verify the selector's real-device behavior
+or GenAI rate effects; picker/recreation testing remains separate from the
+subsequent audio comparison.
+
+### Verified rate comparison — star02
+
+The owner reported that the speed test appeared to work and that 1.2× sounded
+faster than 0.9×, then supplied three captures in Downloads. They were identified
+by **metadata rate**, not filename/order. All passed declared length, SHA-256,
+fixed-entry, and ZIP CRC checks:
+
+| Capture | Requested rate | Archive bytes | Archive SHA-256 |
+| --- | --- | ---: | --- |
+| `genai-tts-capture (6).txt` | 1.2× | 433,469 | `fac7541ea16529c6cde2c6a5852c59061cac8fcad10432fa9ac59c1f66952a60` |
+| `genai-tts-capture (7).txt` | 0.9× | 553,620 | `cff9daac1ceafe023fb2db34cc3ebdbe2d1f610e2363a8c39052d3bcab22576d` |
+| `genai-tts-capture (8).txt` | 1.0× | 526,524 | `eb52ebfe30d76251426a3c6047113bbd20088547a3ffd7fd5b0bbe59793b52a7` |
+
+Every request completed with DONE, no recorded errors, exact
+`en-us-x-star02-local` / `en-US`, text length 120, and matching provider/WAV format
+24 kHz mono PCM16 little-endian. Every WAV has a valid 44-byte RIFF/PCM header
+with a data payload exactly matching concatenated callbacks. Event times are
+monotonic, and the rate-accepted event precedes request acceptance in each case.
+
+| Requested rate | PCM bytes | Samples | Audio duration (s) | Change from 1.0× duration | Total request elapsed (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.9× | 356,492 | 178,246 | 7.426917 | +4.90% | 1.408713 |
+| 1.0× | 339,840 | 169,920 | 7.080000 | baseline | 1.243698 |
+| 1.2× | 276,606 | 138,303 | 5.762625 | −18.61% | 2.977785 |
+
+The 1.0× PCM is byte-identical to the earlier owner-checked short preview/file
+captures, SHA-256
+`b354c41d0c32e36a73404336039ef516f12dd326904a35ecfd464f09c6737eac`.
+The 0.9× PCM SHA-256 is
+`b126ca106c8e039a47bd0a7d322b5255687a7c01e30c1bab0c905c7546849863`;
+1.2× is `a63caa00a59e81a690159d9e787a455f31a32e351c75e0e29b0c3520a3e8b49e`.
+The nondefault captures each have 61 variable-sized, frame-aligned chunks;
+the baseline has 59 fixed 5,760-byte chunks. A service must not assume the
+feasibility capture's original chunk size is fixed.
+
+**Result:** the public native-rate request has a measurable audio-duration effect
+for star02 at 0.9× and 1.2× on the tested phone, corroborating the owner's listening
+report. It is not just a shorter or longer synthesis wait: 1.2× took the longest
+to generate but produced the shortest audio. Scaling is not exactly reciprocal,
+especially at 0.9×. Full-content/pitch preservation was not independently
+transcribed/measured at each rate; no other-voice, broader-range, or maximum-rate
+claim follows. Private evidence remains outside Git in the corresponding
+archive-hash directories beneath `/tmp/opencode/genai-tts-bridge/device-captures/`.
+
+**Documented bounds:** Android's `setSpeechRate()` documentation describes 1.0 as
+normal, 0.5 as half speed, and 2.0 as twice speed; it specifies no upper bound.
+The current ML Kit GenAI guide exposes no rate setting or supported maximum.
+The original experiment's three UI choices and its internal 0.5..2.0 validation range
+are application choices, not documented Google provider limits. Higher rates
+require separate tests for effect, intelligibility, completeness, and rejection
+or clamping before advertising a supported range.
+
+### Expanded requested-rate comparison — 0.1.8
+
+The owner requested a follow-up comparison at 1.4×, 1.6×, and 2.0× after the
+verified 0.9×/1.0×/1.2× results. Version 0.1.8 / code 9 adds those three choices
+while retaining the earlier choices and explicit 1.0× default. The existing
+0.5..2.0 request-validation bound, setter rejection behavior, requested-rate
+metadata, accepted-rate events, serialization, and unmodified PCM/WAV capture
+continue to apply. No audio processing or inferred effective-rate field is added.
+
+Use a fresh 1.0× baseline and the same star02/default passage at 1.4×, 1.6×, and
+2.0×. Export each capture and WAV before the next request, including failure
+captures if a rate is rejected. Listen at normal player speed for intelligibility,
+complete text, pitch, and quality; compare actual durations for continued changes
+or apparent saturation. No local Android device is connected. Effects above 1.2×
+remain unverified, and 2.0× is not a documented Google provider maximum.
+
+Local 0.1.8 verification: all 22 focused file-experiment tests pass, including the
+existing request-order/metadata/unchanged-PCM comparison expanded to all six rate
+choices and the inclusive 2.0× boundary. All 69 JVM tests, assembleDebug, and
+lintDebug pass; lint has no errors and the same seven existing warnings. APK
+metadata confirms 0.1.8 / code 9. No higher-rate hardware result is claimed.
 
 ## Device protocol
 

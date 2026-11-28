@@ -180,8 +180,12 @@ Show dynamically discovered voices rather than hard-coding names or gender/pitch
 
 The owner requested a modest native speech-rate experiment after feasibility.
 Version 0.1.7 tests public Android `setSpeechRate()` with 0.9×/1.0×/1.2× file
-requests; actual GenAI speed effects are not yet verified. This is an experiment,
-not implemented reader-rate forwarding or a persistent speed preference.
+requests; owner listening and verified captures demonstrate a duration/pace effect
+for star02 on the tested phone. Other voices, broader rates, exact scaling, and
+the provider maximum remain unverified. This is not implemented reader-rate
+forwarding or a persistent speed preference. Version 0.1.8 adds requested 1.4×,
+1.6×, and 2.0× for a wider controlled comparison; their device effects remain
+unverified and 2.0× is an application test bound, not a documented provider maximum.
 Defer pitch adjustment, word highlighting, text normalization, and custom audio
 processing until basic narration works. The initial 320–580 LOC
 estimate for a post-feasibility bridge excludes tests/documentation and is not a

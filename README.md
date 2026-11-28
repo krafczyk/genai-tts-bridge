@@ -24,8 +24,8 @@ tracked in the [feasibility guide](docs/feasibility.md).
 - Explicit **Prepare voice data** using Android's exact-voice data-loading API, without playback.
 - **Test file synthesis** using public Android APIs, with provider-reported format and a separately
   saveable audio file; silent, complete star02 output verified on the tested S25 Ultra.
-- A requested file-rate selector (0.9×, 1.0×, 1.2×) for testing native Google speed
-  control; whether GenAI voices honor it is not yet verified.
+- A requested file-rate selector (0.9×, 1.0×, 1.2×, 1.4×, 1.6×, 2.0×) for testing
+  native Google speed control; star02 captures confirm an effect at 0.9×/1.0×/1.2×.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
 
 The original recognition, translation, and earcon demos have been removed.
@@ -130,26 +130,29 @@ After this focused test succeeds without audible output, repeat offline with
 Wi-Fi/mobile data off, then try a longer passage and cancellation. See the
 [feasibility guide](docs/feasibility.md) for the recorded results and integration checks.
 
-### Compare requested speech rates (0.1.7)
+### Compare requested speech rates (0.1.8)
 
-The **Requested file rate (test only)** selector offers **0.9×, 1.0×, and 1.2×**,
-defaulting to 1.0×. It applies only to **Test file synthesis**, not **Preview and
-capture**. Selection survives activity recreation but is not a saved app preference.
+The **Requested file rate (test only)** selector offers **0.9×, 1.0×, 1.2×, 1.4×,
+1.6×, and 2.0×**, defaulting to 1.0×. Version 0.1.8 adds the three higher rates;
+0.1.7 offers the original three. It applies only to **Test file synthesis**, not
+**Preview and capture**. Selection survives activity recreation but is not a saved app preference.
 Each file test explicitly calls public Android `setSpeechRate()` on its owned
 connection after exact voice selection and before queuing synthesis. No resampling,
 time-stretching, playback-speed change, or replacement WAV header is performed.
 
-1. Install 0.1.7 over the existing app. Query `en-US`, select `en-us-x-star02`, and
+1. Install 0.1.8 over the existing app. Query `en-US`, select `en-us-x-star02`, and
    use the same short default passage for every rate. Keep media volume audible.
 2. Select **1.0×**, then tap **Test file synthesis**. Note any unexpected speech
    during generation. After completion, export **Save capture (.txt)** and
    **Save synthesized audio (.wav)** before running another request.
-3. Repeat with **0.9×**, then **1.2×**, keeping text and voice unchanged. Give the
-   exported files distinct names such as `rate-1.0.txt` / `rate-1.0.wav`,
-   `rate-0.9.txt` / `rate-0.9.wav`, and `rate-1.2.txt` / `rate-1.2.wav`.
-4. Play all three WAVs at the player's normal **1×** speed. Report whether pace
+3. Repeat with **1.4×**, **1.6×**, then **2.0×**, keeping text and voice unchanged.
+   Give the exported files distinct names such as `rate-1.0.txt` / `rate-1.0.wav`,
+   `rate-1.4.txt` / `rate-1.4.wav`, `rate-1.6.txt` / `rate-1.6.wav`, and
+   `rate-2.0.txt` / `rate-2.0.wav`. The 0.9× and 1.2× choices remain available.
+4. Play all four WAVs at the player's normal **1×** speed. Report whether pace
    changes, speech remains complete/natural, and voice/pitch still sound right.
-   Send all three text captures for PCM/duration comparison.
+   Send all four text captures for PCM/duration comparison. If a rate fails,
+   export that failed capture before trying another rate; no fallback is queued.
 
 Metadata adds `requested_speech_rate` to each file experiment, including failed
 and cancelled ones. `SPEECH_RATE_ACCEPTED_<rate>` records setter success; rejection
@@ -158,7 +161,14 @@ rate field; their rate must not be inferred from the current UI selection.
 **Acceptance is not proof of effect:** Google may ignore the requested rate or
 apply it differently for GenAI voices. Compare actual audio duration/content,
 not the time the synthesis operation takes. Exact reciprocal duration scaling
-is not required, and speed support remains unverified until device comparison.
+is not required. On the tested phone, star02's 120-character passage measured
+7.427 s at 0.9×, 7.080 s at 1.0×, and 5.763 s at 1.2×; the owner also heard the
+pace change. This verifies an effect for these settings, not an exact multiplier
+or all-voice guarantee. See the [rate comparison evidence](docs/feasibility.md#verified-rate-comparison--star02).
+Android documents 0.5/1.0/2.0 as examples but does not specify an upper limit;
+the ML Kit GenAI guide documents no rate range. The selector's 2.0× maximum is
+an experiment choice, not an established Google provider maximum. Rates above
+1.2× remain unverified on the phone until the expanded comparison is complete.
 
 ### Export a capture for audio analysis (0.1.5 and later)
 

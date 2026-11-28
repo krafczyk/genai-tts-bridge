@@ -51,7 +51,7 @@ class FileSynthesisExperimentTest {
   }
 
   @Test fun eachComparisonRateIsSetBeforeQueuingAndRecordedWithoutChangingPcm() = runTest {
-    for (rate in listOf(0.9f, 1.0f, 1.2f)) {
+    for (rate in listOf(0.9f, 1.0f, 1.2f, 1.4f, 1.6f, 2.0f)) {
       val directory = temporary.newFolder()
       val engine = FakeEngine()
       runFileSynthesisExperiment(engine, directory, "en-us-x-star02", "en-US", "test", speechRate = rate)

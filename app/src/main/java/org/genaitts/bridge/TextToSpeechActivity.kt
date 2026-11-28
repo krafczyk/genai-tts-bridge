@@ -72,7 +72,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The explicit share action exports a finalized audio capture through a scoped read-only URI grant.
  * A file-only Android experiment captures provider format and an actual synthesized WAV; it does
  * not play that file. Text bundles and successful WAV files can be saved with the document picker.
- * A requested-rate selector applies only to the file experiment; provider speed effects are unverified.
+ * A requested-rate selector applies only to the file experiment; acceptance alone does not prove effect.
  * This activity does not register an Android TTS engine.
  */
 class TextToSpeechActivity : ComponentActivity() {
@@ -81,7 +81,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private lateinit var submitButton: Button
   private lateinit var fileSynthesisButton: Button
   private lateinit var fileSpeechRateSpinner: Spinner
-  private val fileSpeechRates = listOf(0.9f, 1.0f, 1.2f)
+  private val fileSpeechRates = listOf(0.9f, 1.0f, 1.2f, 1.4f, 1.6f, 2.0f)
   private lateinit var queryVoicesButton: Button
   private lateinit var stopButton: Button
   private lateinit var diagnosticsButton: Button
