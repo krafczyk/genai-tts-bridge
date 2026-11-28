@@ -41,6 +41,10 @@ are not proof of synthesis success.
 Capture sharing must require an explicit user action, include only the fixed
 capture files, and use an app-private cache archive with a read-only FileProvider
 grant. Keep original captures and outcome metadata intact; never auto-upload them.
+Text-only attachment export must losslessly encode that ZIP with length/checksum
+metadata and save only to an explicit Android document-picker destination. Restore
+only a scoped pending cache filename across recreation. Destination writes can
+fail or be interrupted; never report a partial document as successfully saved.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider

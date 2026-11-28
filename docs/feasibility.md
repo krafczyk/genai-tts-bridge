@@ -227,8 +227,37 @@ Archive tests cover byte-for-byte contents, fixed-file scope, latest finalized
 selection, zero-byte failed outcomes, malformed/inconsistent capture skipping,
 destination failure, cancellation cleanup, and preservation of prior exports.
 Merged-manifest inspection confirms the non-exported capture FileProvider and
-0.1.4 identity. The Android chooser/recipient flow and the real captured audio
-still require the reporting phone's export; no device capture was analyzed locally.
+0.1.4 identity. The user subsequently shared the ZIP through email and downloaded
+it successfully, confirming that recipient access worked. No local Save target
+was available in the share sheet, and OpenCode's browser attachment UI accepted
+images/PDF/text rather than ZIP. The audio has therefore not yet reached this
+environment for analysis.
+
+### Text attachment and direct-save build 0.1.5
+
+**Export capture → Save capture (.txt)** uses Android's CreateDocument contract
+with MIME `text/plain`, so the user can choose Downloads directly. A private-cache
+snapshot is prepared first; a pending cache filename is retained across picker
+recreation. No broad storage permission, persistent destination grant, or automatic
+upload is used. Cancelling the picker leaves captures untouched. I/O interruption
+may leave a partial destination document, and that is reported as a failed save.
+
+The ASCII bundle begins with `GENAI_TTS_CAPTURE_TEXT_V1`, decimal `archive_bytes`,
+hex `archive_sha256`, and `payload_encoding=base64`; one blank line precedes
+76-column Base64 through EOF. Decoding reconstructs the original ZIP byte-for-byte.
+Verify the decoded size and SHA-256 before interpreting any contents. Base64 is
+not encryption and includes the generated audio. ZIP sharing remains a separate
+menu option; the content/capture-selection policy is unchanged.
+
+This addresses the reported phone-save and text-only attachment constraints;
+it does not itself establish audio format, completeness, or playback control.
+
+Local 0.1.5 verification: assembleDebug, all 43 JVM tests, and lintDebug pass.
+Text-export tests recover the ZIP byte-for-byte, verify size/SHA-256 and ASCII
+wrapping, and cover missing source, invalid destination, hashing/encoding
+cancellation, same-length source mutation, partial-file cleanup, and prior-export
+preservation. The real Android document picker, rotation while it is open, browser
+attachment acceptance, and device audio decoding still need device-side confirmation.
 
 ## Device protocol
 
@@ -287,7 +316,8 @@ The files are flushed/closed on normal completion, exceptions, and coroutine
 cancellation. Process death or exhausted storage can leave missing/truncated
 metadata or buffered data; never treat such a capture as complete.
 
-For phone-only export, use **Share capture** and attach the ZIP as described above.
+For phone-only export, use **Export capture → Save capture (.txt)** and attach
+the saved text bundle, or choose **Share capture (.zip)** for ZIP-capable recipients.
 For bulk export from a debuggable install, use `run-as` (requires device authorization):
 
 ```bash

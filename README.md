@@ -16,7 +16,7 @@ Reader. The SDK's internal playback behavior must be resolved first.
 - A checked voice row and an on-screen selected voice/locale label.
 - Preview text retained after synthesis, a Stop button, and an Android TTS settings shortcut.
 - App-private raw audio capture, chunk/status timings, and terminal-result metadata.
-- **Share capture** exports the latest finalized capture as a ZIP through Android's share chooser.
+- **Export capture** saves a lossless `.txt` bundle with Android's file picker, or shares a ZIP.
 - A **Copy diagnostics** action for speech-provider versions and independent Android voice discovery.
 - Explicit **Prepare voice data** using Android's exact-voice data-loading API, without playback.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
@@ -82,13 +82,24 @@ Captures accumulate until you remove them or clear app data; monitor free space
 during extended experiments. Google's SDK/service manages its own models and
 network behavior.
 
-### Share a capture for audio analysis (0.1.4)
+### Export a capture for audio analysis (0.1.5)
 
 1. Use known test text, select the voice, and run **Preview and capture**.
-2. Wait for completion or a terminal error, then tap **Share capture**.
-3. Choose an application to save/send the ZIP, then attach it to the conversation
-   or issue. The archive contains generated speech in `audio.bin`, `events.tsv`,
-   and `metadata.properties`; the source text is not added separately.
+2. Wait for completion or a terminal error, then tap **Export capture**.
+3. Choose **Save capture (.txt)**, select **Downloads** in Android's file picker,
+   and save `genai-tts-capture.txt` (Android may add a number if that name exists).
+4. In Chrome/OpenCode's attachment picker, open Downloads and attach that text
+   file. Attach the file itself rather than pasting its contents into the chat.
+
+This is a lossless text container, not just a report: it carries the original
+capture ZIP as Base64, with its byte count and SHA-256. It retains all generated
+audio in `audio.bin`, `events.tsv`, and `metadata.properties`. Base64 is encoding,
+not encryption, so the spoken content remains recoverable. Use the short passage
+below to keep the text attachment small. Source text is not added separately.
+
+**Share capture (.zip)** remains available in the export menu for destinations
+that accept ZIP files. Android's share chooser does not necessarily offer a local
+Save action; it is separate from the document picker used by text export.
 
 The latest finalized capture is chosen by metadata-file modification time, with
 its original outcome preserved. Failed/cancelled captures (including zero-byte
@@ -98,6 +109,18 @@ The ZIP is created in app-private cache; only the chosen archive gets a temporar
 read grant through Android's share mechanism. Source captures are not modified.
 Previous exports are retained for recipients and Android may evict cached copies.
 Sharing requires a user tap and destination choice; the app performs no upload.
+Text export prepares a private-cache snapshot before opening the picker and
+preserves that snapshot's filename across activity recreation. Controls remain
+busy until the picker returns. Cancellation leaves source captures intact;
+an interrupted destination write can leave an incomplete document, which must
+not be treated as a valid bundle. Retry the export in that case.
+
+Text bundle format: first line `GENAI_TTS_CAPTURE_TEXT_V1`, then
+`archive_bytes=<decimal>`, `archive_sha256=<hex>`, and `payload_encoding=base64`.
+A blank line separates the header from the Base64 payload through EOF. Payload
+lines are at most 76 characters. Decode the payload, verify its length and SHA-256
+against the header, then inspect the reconstructed ZIP. The app also verifies
+the source ZIP remained unchanged while creating the text bundle.
 
 For a reproducible completeness test, use:
 

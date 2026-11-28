@@ -14,7 +14,7 @@ Modifications for GenAI TTS Bridge include standalone project identity,
 removal of unrelated demos and earcons, exact-voice auditioning, cancellation,
 app-private audio/timing capture for synthesis feasibility testing, and text-free
 speech-provider/voice diagnostics, exact-voice additional-data preparation,
-and user-initiated capture archive sharing.
+user-initiated capture archive sharing, and lossless text-bundle document export.
 
 This is an independent project, not an official Google product.
 ML Kit libraries and downloaded voice models are provided separately by Google

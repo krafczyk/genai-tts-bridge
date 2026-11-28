@@ -8,5 +8,7 @@ local.properties
 *.keystore
 captures/
 capture-*.zip
+capture-*.txt
+genai-tts-capture*.txt
 *.apk
 *.aab
