@@ -45,8 +45,77 @@ class FileSynthesisExperimentTest {
     assertEquals("1", metadata.getProperty("channels"))
     assertEquals("pcm_s16le", metadata.getProperty("encoding"))
     assertEquals("8", metadata.getProperty("synthesis_file_bytes"))
+    assertEquals("1.0", metadata.getProperty("requested_speech_rate"))
     assertArrayEquals(audio, File(directory, "audio.bin").readBytes())
     assertFalse(File(directory, "metadata.properties").readText().contains("private input"))
+  }
+
+  @Test fun eachComparisonRateIsSetBeforeQueuingAndRecordedWithoutChangingPcm() = runTest {
+    for (rate in listOf(0.9f, 1.0f, 1.2f)) {
+      val directory = temporary.newFolder()
+      val engine = FakeEngine()
+      runFileSynthesisExperiment(engine, directory, "en-us-x-star02", "en-US", "test", speechRate = rate)
+      assertEquals(listOf("read", "voice", "rate", "synthesis"), engine.calls)
+      assertEquals(listOf(rate), engine.requestedRates)
+      assertEquals(rate.toString(), metadata(directory).getProperty("requested_speech_rate"))
+      val events = File(directory, "events.tsv").readText()
+      assertTrue(events.indexOf("EXACT_VOICE_SELECTED") < events.indexOf("SPEECH_RATE_ACCEPTED_$rate"))
+      assertTrue(events.indexOf("SPEECH_RATE_ACCEPTED_$rate") < events.indexOf("FORMAT_"))
+      assertArrayEquals(audio, File(directory, "audio.bin").readBytes())
+      assertEquals("completed", metadata(directory).getProperty("outcome"))
+    }
+  }
+
+  @Test fun invalidRatesFailWithoutContactingTheProvider() = runTest {
+    for (rate in listOf(0f, -1f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, 0.49f, 2.01f)) {
+      val directory = temporary.newFolder()
+      val engine = FakeEngine()
+      assertEquals("invalid_speech_rate", failure(engine, directory, speechRate = rate).result)
+      assertTrue(engine.calls.isEmpty())
+      assertTrue(engine.closed)
+      assertEquals("invalid_speech_rate", metadata(directory).getProperty("outcome"))
+    }
+  }
+
+  @Test fun rejectedRateCannotQueueSpeechOrSilentlyUseNormalSpeed() = runTest {
+    val directory = temporary.newFolder()
+    val engine = FakeEngine(acceptRate = false)
+    assertEquals("speech_rate_rejected", failure(engine, directory, speechRate = 1.2f).result)
+    assertEquals(listOf(1.2f), engine.requestedRates)
+    assertFalse(engine.queued)
+    assertTrue(engine.closed)
+    assertEquals("1.2", metadata(directory).getProperty("requested_speech_rate"))
+    assertEquals("speech_rate_rejected", metadata(directory).getProperty("outcome"))
+    assertFalse(File(directory, "events.tsv").readText().contains("SPEECH_RATE_ACCEPTED"))
+  }
+
+  @Test fun rateSetterExceptionRetainsFailedCaptureWithoutProviderMessage() = runTest {
+    val directory = temporary.newFolder()
+    val engine = FakeEngine(rateFailure = IOException("private rate error"))
+    try {
+      runFileSynthesisExperiment(engine, directory, "en-us-x-star02", "en-US", "test", speechRate = 0.9f)
+      error("Expected rate failure")
+    } catch (_: IOException) {
+      assertTrue(engine.closed)
+      assertFalse(engine.queued)
+      assertEquals("failed", metadata(directory).getProperty("outcome"))
+      assertEquals("0.9", metadata(directory).getProperty("requested_speech_rate"))
+      assertFalse(File(directory, "metadata.properties").readText().contains("private rate error"))
+    }
+  }
+
+  @Test fun cancellationWhileSettingRateClosesWithoutQueuing() = runTest {
+    val directory = temporary.newFolder()
+    val engine = FakeEngine(waitOnRate = true)
+    val job = async {
+      runFileSynthesisExperiment(engine, directory, "en-us-x-star02", "en-US", "test", speechRate = 1.2f)
+    }
+    runCurrent()
+    job.cancelAndJoin()
+    assertTrue(engine.closed)
+    assertFalse(engine.queued)
+    assertEquals("cancelled", metadata(directory).getProperty("outcome"))
+    assertEquals("1.2", metadata(directory).getProperty("requested_speech_rate"))
   }
 
   @Test fun missingNetworkWrongLocaleAndAmbiguousVoicesNeverQueueARequest() = runTest {
@@ -224,9 +293,11 @@ class FileSynthesisExperimentTest {
     assertEquals("pcm_f32le", metadata(directory).getProperty("encoding"))
   }
 
-  private suspend fun failure(engine: FakeEngine, directory: File, timeout: Long = 120_000): FileSynthesisFailure {
+  private suspend fun failure(
+    engine: FakeEngine, directory: File, timeout: Long = 120_000, speechRate: Float = 1.0f,
+  ): FileSynthesisFailure {
     try {
-      runFileSynthesisExperiment(engine, directory, "en-us-x-star02", "en-US", "test", timeout)
+      runFileSynthesisExperiment(engine, directory, "en-us-x-star02", "en-US", "test", timeout, speechRate)
     } catch (error: FileSynthesisFailure) {
       return error
     }
@@ -248,20 +319,35 @@ class FileSynthesisExperimentTest {
     private val waitOnRead: Boolean = false,
     private val providerFailure: Exception? = null,
     private val failOnClose: Boolean = false,
+    private val acceptRate: Boolean = true,
+    private val rateFailure: Exception? = null,
+    private val waitOnRate: Boolean = false,
   ) : FileSynthesisEngine {
     val selected = mutableListOf<DiagnosticVoice>()
+    val requestedRates = mutableListOf<Float>()
+    val calls = mutableListOf<String>()
     var queued = false
     var closed = false
     private var destination: File? = null
     override suspend fun read(): EngineCatalog {
+      calls.add("read")
       if (waitOnRead) awaitCancellation()
       return EngineCatalog(status, voices = voices)
     }
     override suspend fun requestVoice(voice: DiagnosticVoice): Boolean {
+      calls.add("voice")
       selected.add(voice)
       return acceptSelection
     }
+    override suspend fun requestSpeechRate(rate: Float): Boolean {
+      calls.add("rate")
+      requestedRates.add(rate)
+      rateFailure?.let { throw it }
+      if (waitOnRate) awaitCancellation()
+      return acceptRate
+    }
     override fun synthesizeToFile(text: String, destination: File) = flow {
+      calls.add("synthesis")
       queued = true
       providerFailure?.let { throw it }
       this@FakeEngine.destination = destination

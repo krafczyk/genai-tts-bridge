@@ -59,15 +59,28 @@ file synthesis and Android queue, focus, and progress contracts. Avoid substanti
 backend refactoring until this gate is complete. See `../feasibility.md` for the
 test protocol and current evidence.
 
+**Milestone 0 outcome: passed on the tested S25 Ultra.** Public Google Android
+`synthesizeToFile()` supplies complete PCM without audible playback; its audio
+matches the intended SDK preview. All eight voices rendered correctly according
+to the owner. Detailed star02 evidence includes format, faster-than-playback
+completion, offline synthesis, promptly-screen-locked completion, cancellation,
+and recovery. See the [recorded decision](../feasibility.md#exit-decision).
+
 ## Intended architecture after feasibility
 
 ```text
 External readers -> GenAITtsService ----+
-                                      +-> GenAIBackend -> SpeechSynthesizer
+                                      +-> GenAIBackend -> ML Kit / Android TTS
 TextToSpeechActivity ------------------+                     |
                                                 Google Speech Recognition
                                                 & Synthesis / device models
 ```
+
+The feasibility result selects ML Kit for voice/model management as needed and
+an explicitly Google-bound public Android `synthesizeToFile()` connection for
+silent synthesis and actual format/PCM callbacks. Do not use the SDK's `speak()`
+preview path for service synthesis or bind to the bridge's own system-default
+engine. This is the intended post-gate implementation, not an existing backend.
 
 Retain and simplify `TextToSpeechActivity.kt` and its layout. Remove recognition,
 translation, and earcons. Eventually add `GenAIBackend.kt`, `GenAITtsService.kt`,
@@ -133,9 +146,9 @@ Show dynamically discovered voices rather than hard-coding names or gender/pitch
 ### Sprint 0 — feasibility
 
 - [x] Build Google's unmodified sample.
-- [ ] Audition all eight documented voices.
-- [ ] Capture and characterize audio chunks (capture tooling implemented; hardware pending).
-- [ ] Resolve internal playback behavior.
+- [x] Audition all eight documented voices (owner reported correct rendering).
+- [x] Capture and characterize audio chunks (verified star02 PCM and complete passage).
+- [x] Resolve internal playback behavior (public Android file synthesis yields the same PCM silently; SDK preview uses speak).
 
 ### Sprint 1 — standalone application
 
@@ -165,8 +178,12 @@ Show dynamically discovered voices rather than hard-coding names or gender/pitch
 - [x] Add build and installation instructions.
 - [ ] Publish source and release APK (initial source publication is separate).
 
-Defer speech-rate/pitch adjustment, word highlighting, text normalization, and
-custom audio processing until basic narration works. The initial 320–580 LOC
+The owner requested a modest native speech-rate experiment after feasibility.
+Version 0.1.7 tests public Android `setSpeechRate()` with 0.9×/1.0×/1.2× file
+requests; actual GenAI speed effects are not yet verified. This is an experiment,
+not implemented reader-rate forwarding or a persistent speed preference.
+Defer pitch adjustment, word highlighting, text normalization, and custom audio
+processing until basic narration works. The initial 320–580 LOC
 estimate for a post-feasibility bridge excludes tests/documentation and is not a
 scope or correctness limit.
 

@@ -54,6 +54,10 @@ additional synthesis.wav for declared file experiments with consistent size
 metadata. Direct audio saves require a completed latest file experiment and a
 user-selected document destination. A completed request is not proof of inaudible
 generation or complete/correct GenAI speech; those require device comparison.
+The requested file-rate experiment must call public setSpeechRate before synthesis,
+record the requested multiplier and acceptance/rejection, and never claim acceptance
+proves a speed change. Keep the selector separate from SDK preview, reset the rate
+explicitly for each owned connection, and preserve unmodified provider PCM/WAV.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider

@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
  * [requestVoice] explicitly selects one exact voice to trigger its documented data download.
  * Requests Google after checking registration. Android may fall back on binding failure, so the
  * report distinguishes requested/default engines and preparation refuses absent/ambiguous voices.
+ * [requestSpeechRate] requests a per-connection rate; acceptance is not proof of audible effect.
  * [synthesizeToFile] is an explicit file-only experiment with provider format/audio callbacks;
  * it never calls speak, plays a file, or changes system settings. Owns a connection until [close].
  * Callers must serialize catalog, selection, file requests, and close on this instance.
@@ -78,6 +79,13 @@ internal class AndroidVoiceCatalogProbe(private val context: Context) : FileSynt
     client.setVoice(target) == TextToSpeech.SUCCESS && client.voice?.let {
       it.name == target.name && it.locale == target.locale
     } == true
+  }
+
+  /** Requests finite positive [rate] through public setSpeechRate; returns provider acceptance. */
+  override suspend fun requestSpeechRate(rate: Float): Boolean = withContext(Dispatchers.IO) {
+    check(!closed)
+    require(rate.isFinite() && rate > 0)
+    checkNotNull(engine).setSpeechRate(rate) == TextToSpeech.SUCCESS
   }
 
   /**

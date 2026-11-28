@@ -22,8 +22,10 @@
     <string name="default_preview_text">The morning was clear and bright. A gentle breeze stirred the leaves, and somewhere in the distance, a church bell rang.</string>
     <string name="button_submit">Preview and capture</string>
     <string name="button_file_synthesis">Test file synthesis</string>
-    <string name="text_file_synthesizing">Testing Android file synthesis with the exact selected voice (up to two minutes). No speech should play. Note any unexpected playback.</string>
-    <string name="text_file_synthesis_saved">File request completed: %1$d Hz, channels: %2$d, %3$s. Did any speech play? Export the capture, then save the synthesized audio separately to check all words.</string>
+    <string name="label_file_speech_rate">Requested file rate (test only)</string>
+    <string name="file_speech_rate_option">%1$.1f×</string>
+    <string name="text_file_synthesizing">Testing file synthesis at requested rate %1$.1f× (up to two minutes). Google may ignore the rate. No speech should play.</string>
+    <string name="text_file_synthesis_saved">File request completed: %1$d Hz, channels: %2$d, %3$s. Requested rate: %4$.1f×, not yet verified. Export capture and save the audio before testing another rate.</string>
     <string name="text_file_synthesis_failed">File experiment: %1$s. Export capture to share the failure evidence.</string>
     <string name="text_file_input_too_long">Character limit for the file experiment: %1$d. Use the short default passage.</string>
     <string name="option_save_synthesis_audio">Save synthesized audio (.wav)</string>

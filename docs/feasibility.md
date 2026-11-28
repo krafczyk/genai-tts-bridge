@@ -2,7 +2,23 @@
 
 ## Current evidence
 
-**Gate: OPEN. Do not implement the TTS adapter yet.**
+**Gate: PASSED for the public Android file-synthesis alternative on the tested
+S25 Ultra. Shared-backend and TTS-adapter implementation may proceed.**
+
+The 0.1.6 public Android file experiment now demonstrates synthesis without audible
+playback for the tested voice on the S25 Ultra. Its provider-reported PCM format
+matches the actual WAV, and callback audio is byte-identical to both the WAV payload
+and the earlier SDK preview capture. The owner confirmed the saved passage is
+complete. The follow-up file test also passed offline: the owner confirmed airplane
+mode on, Wi-Fi/Bluetooth off, silent synthesis, and correct saved speech. A longer
+3,942-character file test then passed with owner-observed screen locking, yielding
+237.48 seconds of audio in 15.662 seconds. The subsequent Stop test produced an
+honest cancelled partial capture without DONE, followed by a successful complete
+repeat of the long passage. The owner subsequently reported that all eight voices
+rendered correctly. Detailed capture/offline/screen-off/Stop/recovery evidence is
+for star02; the other voices have owner-reported rendering evidence. Stop latency
+is unmeasured. See the exit decision for the implementation boundary and remaining
+integration checks.
 
 The unmodified Google sample at commit
 `8cb8b8792b28568c59a8bf70cb7af94522ffa1f6` compiled successfully using its
@@ -29,8 +45,8 @@ APIs, and dummy output are not acceptable evidence of supported synthesis-only u
 
 No Android device was connected during project initialization (`adb devices -l`
 returned no devices). Subsequent device-owner tests confirmed selected GenAI voice
-preview and offline synthesis on the S25 Ultra; remaining audio/playback questions
-are unverified. Setup failures and their reported resolution are recorded below.
+preview, offline SDK synthesis, and silent file synthesis on the S25 Ultra. Setup
+failures, their reported resolution, and the verified captures are recorded below.
 
 The extracted feasibility application also passed `:app:assembleDebug`,
 `:app:testDebugUnitTest` (four tests), and `:app:lintDebug` using the included
@@ -45,16 +61,16 @@ when persistent preferences are added.
 
 | Question | Status |
 | --- | --- |
-| All eight documented voices available/auditioned | Pending device |
+| All eight documented voices available/auditioned | Owner reported all voices rendered correctly after the remaining-seven-voice test instructions; individual captures not supplied |
 | Selected GenAI voice preview | Device owner confirmed on S25 Ultra after selecting Google engine |
-| Chunks contain full utterance | Successful 59-chunk capture verified; spoken-content comparison pending |
-| Container / encoding / byte order | Android callback audio; signal strongly supports raw signed PCM16 little-endian; format callback unavailable through SDK |
-| Channel count / sample rate | Mono / 24 kHz is a timing-consistent hypothesis; provider confirmation pending |
-| Generation speed vs playback | This short capture shows buffered, roughly real-time delivery under the mono / 24 kHz hypothesis; unpaced generation speed unknown |
-| Supported playback-disable mechanism | None found in public API; unresolved |
-| Screen-off synthesis | Pending device |
-| Airplane-mode synthesis after installation | Device owner confirmed for tested voice, Wi-Fi and mobile data off |
-| Cancellation stops playback and chunk production | Pending device |
+| Chunks contain full utterance | Owner confirmed complete saved passage; file PCM, all 59 callbacks, and prior SDK capture are byte-identical |
+| Container / encoding / byte order | Raw signed PCM16 little-endian callbacks; provider writes a standard 44-byte-header PCM WAV |
+| Channel count / sample rate | Provider callback and WAV independently agree: mono / 24 kHz for this file capture; identical PCM links it to the earlier SDK capture |
+| Generation speed vs playback | File captures: 7.08 s audio in 2.194 s, 11.4 s in 2.998 s, and 237.48 s in 15.662 s for 3,942 characters; cold inference/caching and sustained workload behavior unknown |
+| Supported playback-disable mechanism | No SDK toggle identified; public Android synthesizeToFile produced the same PCM without audible playback on the tested phone |
+| Screen-off synthesis | Owner locked promptly during the 3,942-character file test and returned after about 60 s; silent request completed in 15.662 s, saved speech sounded correct. Deep sleep/ongoing narration untested |
+| Airplane-mode synthesis after installation | SDK preview and public file synthesis confirmed for star02; file test used airplane mode on with Wi-Fi/Bluetooth off |
+| Cancellation stops playback and chunk production | Stop test yielded outcome=cancelled, no DONE, and retained partial PCM/file; subsequent long request completed with known-good PCM. Provider post-cancel production and Stop latency uninstrumented |
 
 ## Reported post-download error -9
 
@@ -379,7 +395,7 @@ it neither auto-plays the audio nor selects an older success after a newer previ
 or failed capture. Both save flows retain only scoped cache filenames across
 picker recreation and report destination-write failures without claiming success.
 
-Hardware status remains **pending**. Android can fall back when binding an engine,
+At publication, hardware status was **pending**. Android can fall back when binding an engine,
 and a selected name is not acoustic identity verification. Follow the README's
 0.1.6 steps: observe whether any speech plays during the request, export its text
 bundle, then separately open the saved WAV to compare the entire default passage
@@ -397,8 +413,288 @@ caller cancellation, provider/cleanup exceptions, actual reported stereo/float
 format, and scoped provider-file export/snapshot cancellation. Lint has no errors;
 remaining warnings concern dependency updates, backup rules, and a stream-close
 warning on the document writer, whose output stream is enclosed in Kotlin `use`.
-No Android device is connected; provider callbacks, no-playback behavior, acoustic
-identity/completeness, and the new audio document-picker flow remain unverified.
+No Android device was connected for these local checks. Subsequent owner-supplied
+hardware evidence for callbacks, no-playback behavior, complete speech, and the
+audio document-picker flow is recorded next.
+
+### Verified file-synthesis capture — 0.1.6, 2026-11-28
+
+The owner reported no audible speech during **Test file synthesis**, a displayed
+format of 24 kHz / one channel / `pcm_s16le`, and a working exported WAV containing
+the complete passage through “a church bell rang.” The supplied
+`genai-tts-capture (1).txt` was read directly from the host's Downloads directory.
+The decoded archive passed length, SHA-256, fixed-entry, and all ZIP CRC checks:
+
+- Archive length: 526,480 bytes; SHA-256:
+  `5dd588897d6ddcd618893dc91dab48882ea455fbc39656338080b541ab981ef8`.
+- Entries: `audio.bin` (339,840 bytes), `events.tsv` (1,505 bytes),
+  `metadata.properties` (414 bytes), `synthesis.wav` (339,884 bytes).
+- Metadata: `source=android_synthesize_to_file`, `outcome=completed`, requested
+  `en-us-x-star02` / `en-US`, exact selected `en-us-x-star02-local`, text length
+  120, and 59 chunks. No missing-data flag, error, or Stop event was recorded.
+- Provider callback: 24,000 Hz, one channel, `pcm_s16le`. All chunks are 5,760
+  bytes, frame-aligned, and sum to both the declared byte count and `audio.bin`.
+- WAV: consistent RIFF length, 16-byte PCM `fmt ` chunk, 339,840-byte `data`
+  chunk, 16-bit mono / 24,000 Hz, with no extra chunks or trailing data. Its
+  169,920 samples represent exactly 7.080 seconds.
+- The WAV data is byte-for-byte identical to concatenated callbacks **and to the
+  earlier SDK preview capture**, not merely similar in length or format. All three
+  PCM payloads have SHA-256
+  `b354c41d0c32e36a73404336039ef516f12dd326904a35ecfd464f09c6737eac`.
+
+This equality links the supported file API to the actual earlier preview output,
+which the owner identified as the intended GenAI voice. Together with the owner's
+complete-WAV listening report, it also resolves completeness of that earlier
+capture and its PCM interpretation for this passage. It is stronger evidence than
+selected-voice metadata alone; no additional acoustic identity claim is inferred
+for other voices or provider versions. The artifacts remain outside Git under
+`/tmp/opencode/genai-tts-bridge/device-captures/5dd588897d6d/`.
+
+Collector times, relative to file-capture creation:
+
+| Event / interval | Seconds |
+| --- | ---: |
+| Exact voice selected | 0.280451 |
+| Request accepted | 0.284665 |
+| Provider format callback | 2.187417 |
+| START | 2.187516 |
+| First audio chunk | 2.188551 |
+| Last audio chunk | 2.191986 |
+| DONE | 2.192053 |
+| Capture close / metadata elapsed | 2.194175 |
+| Request accepted to DONE | 1.907388 |
+| First to last audio chunk | 0.003435 |
+
+Event timestamps are monotonic and precede metadata close. The median chunk
+interval is 0.052448 ms. Unlike the SDK preview, this request delivered the entire
+utterance in a short burst; including connection/selection/cleanup, 7.08 seconds
+of audio took 2.194 seconds, about 3.23 audio-seconds per elapsed second. This
+establishes faster-than-playback completion for this request, not cold model
+throughput: the passage was repeated and the identical PCM could reflect provider
+caching or deterministic synthesis. No cache behavior or internal inference time
+is exposed. Repeat offline with fresh text before drawing general speed claims.
+
+**Decision:** the selected-voice synthesis-only obstacle is resolved on this device
+through public Android `synthesizeToFile()`, without muting or fabricated audio.
+The ML Kit wrapper still has no identified playback toggle. A future backend must
+use the demonstrated public alternative for silent synthesis rather than assume
+SDK preview can be made silent. At this stage, the full Milestone 0 gate remained
+open pending the later hardware checks. The new capture does not
+record network state, app/device/provider versions, or screen state; 0.1.6 and the
+phone association come from the test context, not independently encoded metadata.
+This first capture did not establish offline file synthesis; the follow-up below
+does. Screen-off, cancellation, all-voice, and long-narration checks remain open.
+
+### Follow-up file capture — 169-character request
+
+After the fresh-text offline test instructions, the owner reported that the saved
+test file “sounded perfect” and supplied `genai-tts-capture (2).txt` through the
+host's Downloads directory. Direct analysis verified:
+
+- Archive length: 846,937 bytes; SHA-256:
+  `ec3d1e52f492b65decac48410344d308349bdaa768e7adb5c467e16be786751f`.
+  All four expected entries passed ZIP CRC checks: `audio.bin` (547,200 bytes),
+  `events.tsv` (2,297 bytes), `metadata.properties` (414 bytes), and `synthesis.wav`
+  (547,244 bytes).
+- Completed public file experiment, exact `en-us-x-star02-local` / `en-US`,
+  169-character request. That length matches the proposed new offline passage;
+  metadata intentionally does not store text, so length alone does not identify it.
+- Provider callback and actual PCM WAV agree on 24 kHz mono PCM16 little-endian.
+  All 95 chunks are 5,760 bytes and their concatenation exactly matches the WAV's
+  547,200-byte data chunk: 273,600 samples, or 11.400 seconds.
+- PCM SHA-256:
+  `6718ad5328666f40ee7aff29490cab80cbc2ab1f236deb7786659b31aedd797d`.
+  This is a different payload from the earlier 120-character passage.
+- Request accepted at 0.137064 s, first audio at 1.692532 s, last audio at
+  2.995537 s, DONE at 2.995988 s, and capture close at 2.997695 s. Events are
+  monotonic, with no recorded error or Stop. Request acceptance to DONE is
+  2.858924 s; chunk delivery spans 1.303005 s.
+
+The result provides a second complete-protocol capture with good owner-reported
+audio and faster-than-playback delivery: 11.4 seconds of audio in 2.998 seconds
+total, approximately 3.80 audio-seconds per elapsed second. It is not simply the
+previous captured waveform being returned again. It still does not measure cold
+inference or exclude provider caching of the new request. `ffprobe` independently
+confirms the provider WAV format, duration, and size. Private artifacts are under
+`/tmp/opencode/genai-tts-bridge/device-captures/ec3d1e52f492/`.
+
+The owner subsequently explicitly confirmed silent synthesis with **airplane mode
+on and Wi-Fi/Bluetooth off**, correcting an earlier typo that said airplane mode
+was off. These are owner-observed conditions, not fields recovered from the bundle.
+Together with the successful capture and good saved-audio report, this verifies
+offline public file synthesis after installation for star02 on the tested S25
+Ultra. It does not yet establish screen-off operation, cancellation, other voices,
+or sustained narration.
+
+### Longer screen-off file capture — 3,942-character request
+
+The owner reported locking the screen as soon as possible after starting file
+synthesis, checking after about 60 seconds, and finding success. No audio played
+during synthesis, and the saved WAV was reported “perfect.” The larger
+`genai-tts-capture (3).txt` was read directly from Downloads and verified:
+
+- Archive length: 18,197,579 bytes; SHA-256:
+  `caabe2dd598c56c30e1ab8094841002e96ec8acbdc1c34881bdd187e75473a3a`.
+  All four expected entries passed CRC checks: `audio.bin` (11,399,040 bytes),
+  `events.tsv` (44,287 bytes), `metadata.properties` (422 bytes), and
+  `synthesis.wav` (11,399,084 bytes).
+- Completed `android_synthesize_to_file` request, 3,942 characters, exact
+  `en-us-x-star02-local` / `en-US`. All 1,979 chunks are 5,760 bytes and their
+  sum matches the metadata and raw file. Events are monotonic; no error or Stop
+  was recorded.
+- Provider-reported and actual WAV format: 24 kHz, mono, PCM16 little-endian.
+  The WAV has a standard 44-byte header and its complete data chunk exactly
+  matches callback PCM: 5,699,520 samples, **237.480 seconds** (3 min 57.48 s).
+  `ffprobe` independently confirms format, duration, and file size.
+- PCM SHA-256:
+  `7d0404e27970fd9fe7691da82fdb795f9abdcdfefba9d035fb93d482dbc4e2ef`.
+  This is a different payload from both shorter file tests.
+
+| Event / interval | Seconds |
+| --- | ---: |
+| Request accepted | 0.137793 |
+| Provider format callback | 1.123140 |
+| First audio chunk | 1.123205 |
+| Last audio chunk | 15.658767 |
+| DONE | 15.660344 |
+| Capture close / metadata elapsed | 15.662082 |
+| Request accepted to DONE | 15.522552 |
+| First to last audio chunk | 14.535562 |
+
+The request produced approximately 15.16 audio-seconds per elapsed second including
+connection/selection/cleanup. This establishes faster-than-playback completion for
+a substantially longer request; it is not an internal inference benchmark or proof
+of cold-cache behavior. Private artifacts remain outside Git under
+`/tmp/opencode/genai-tts-bridge/device-captures/caabe2dd598c/`.
+
+**Screen-off result:** pass for this activity-owned file request based on the
+owner's prompt lock, successful return, silent synthesis, good saved audio, and
+consistent complete capture. Screen transitions are not instrumented in the bundle.
+Synthesis actually completed about 15.66 seconds after starting, within the owner's
+roughly 60-second locked interval; this is not 60 seconds of active generation or
+deep-sleep/Doze verification. The preceding test established offline operation;
+the owner did not separately restate network settings for this longer run. No
+continuous background reader/service or 30-minute narration claim follows.
+
+### Stop test — cancelled long file request
+
+After the explicit Stop instructions, the owner reported performing the test and
+supplied `genai-tts-capture (4).txt`. The archive passed size, SHA-256, fixed-entry,
+and all ZIP CRC checks:
+
+- Archive length: 16,267,971 bytes; SHA-256:
+  `a3d58db00e23d0705c02bfc5d70fbd03c70f500b24a9038a3f2555be28a67ed2`.
+- Entries: `audio.bin` (10,212,480 bytes), `events.tsv` (39,351 bytes),
+  `metadata.properties` (422 bytes), and `synthesis.wav` (10,212,524 bytes).
+- Metadata: **`outcome=cancelled`**, source `android_synthesize_to_file`, exact
+  `en-us-x-star02-local` / `en-US`, text length 3,942, provider format 24 kHz mono
+  PCM16 little-endian. All 1,773 chunks are 5,760 bytes, frame-aligned, and sum
+  consistently to the metadata and raw file.
+- Request accepted at 0.155805 s, first audio at 0.593902 s, last captured audio
+  at 12.025122 s, capture close at 12.555269 s. Event times are monotonic. There
+  is no DONE, error, or provider STOP event. Caller cancellation closes collection;
+  a provider STOP callback is not required to reach the capture writer.
+- Callback PCM contains 212.760 seconds of partial output. Its SHA-256 is
+  `15ef2b9077eed86268034c1bdb43a4bdcebd0cf2f3054639ffe141357e388f22`.
+  The provider file begins with 44 zero bytes instead of a finalized RIFF/WAV
+  header; bytes after those 44 exactly match callback PCM. It is preserved as
+  incomplete evidence, not a successful playable WAV. No replacement header was
+  written and the capture was not relabelled completed.
+
+This verifies app-side cancellation and retained consistent partial evidence on
+the phone. Rapid generation explains why a stopped request can still contain
+minutes of audio. There is no timestamp for the button tap or observation after
+connection close, so the 12.555-second total is not Stop latency and cannot prove
+the provider's internal work immediately ceased. The subsequent longer request
+below verifies successful synthesis after the cancelled attempt. Private evidence is under
+`/tmp/opencode/genai-tts-bridge/device-captures/a3d58db00e23/`.
+
+### Recovery after Stop — completed long request
+
+The owner reported synthesizing again after the Stop test and supplied
+`genai-tts-capture (5).txt`; using the long passage instead of a short sentence
+does not invalidate the recovery check. Direct analysis verified:
+
+- Archive length: 18,197,725 bytes; SHA-256:
+  `e8183aa546a2ad06c41030a3ef41e1d1402b7d09251000338af0af891a5235d0`.
+  All four fixed entries passed CRC checks: `audio.bin` (11,399,040 bytes),
+  `events.tsv` (44,591 bytes), `metadata.properties` (422 bytes), and
+  `synthesis.wav` (11,399,084 bytes).
+- **`outcome=completed`**, source `android_synthesize_to_file`, exact
+  `en-us-x-star02-local` / `en-US`, 3,942 characters. All 1,979 chunks are 5,760
+  bytes, their totals match metadata/file sizes, and timestamps are monotonic.
+- Request accepted at 0.234329 s, first audio at 0.931946 s, last audio at
+  18.203553 s, DONE at 18.207424 s, capture close at 18.210136 s. No error or
+  Stop event was recorded. The complete 237.480-second audio was delivered in
+  18.210 seconds total, about 13.04 audio-seconds per elapsed second.
+- Provider callback and finalized RIFF/WAV agree on 24 kHz mono PCM16
+  little-endian; `ffprobe` confirms format, duration, and size. The WAV payload
+  exactly matches callbacks **and the earlier known-good full long capture**,
+  SHA-256 `7d0404e27970fd9fe7691da82fdb795f9abdcdfefba9d035fb93d482dbc4e2ef`.
+- The cancelled capture's PCM is an exact prefix of this complete result. The
+  successful repeat adds the missing 1,186,560 bytes, or 24.720 seconds of audio.
+
+This establishes successful file synthesis following the reported Stop sequence,
+with full known-good speech rather than just an accepted request or partial file.
+The bundle does not encode application-session/restart history, button-tap time,
+network state, or screen state; sequence context comes from the owner's report.
+No new listening comparison is needed to establish payload equality with the
+previously owner-checked long WAV. Private evidence remains outside Git under
+`/tmp/opencode/genai-tts-bridge/device-captures/e8183aa546a2/`.
+
+### All-voice rendering report and gate completion
+
+After instructions to audition the seven remaining discovered voices using a
+short file-synthesis passage, the owner reported: “All voices rendered correctly
+as far as I can tell.” In context this covers star02, star04, star05, star08,
+star11, star12, star13, and star16. This is owner-reported rendering/listening
+evidence, not individual machine-verified captures or an independent voice-identity
+assessment. The star02 offline, screen-off, cancellation, recovery, format, and
+payload-equivalence results must not be generalized to every voice without testing.
+
+With that report, the Milestone 0 synthesis-feasibility questions are sufficiently
+resolved to proceed using the demonstrated public Android alternative. The
+device-specific decision is recorded below; service and reader integration remain
+future work.
+
+### Requested native speech-rate experiment — 0.1.7
+
+The owner requested modest speed adjustment after the main gate passed. Inspection
+of the pinned ML Kit `1.0.0-alpha1` public classes and the documented
+[options builder](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizerOptions.Builder)
+and [request](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizerRequest)
+found no public speech-rate setting. The demonstrated Android path does expose
+[setSpeechRate](https://developer.android.com/reference/android/speech/tts/TextToSpeech#setSpeechRate(float));
+whether Google's GenAI voices honor it still requires hardware evidence.
+
+Version 0.1.7 / code 8 adds a file-only requested-rate selector: 0.9×, 1.0×, and
+1.2×, with an explicit 1.0× default. It is disabled during owned work/export and
+restored across activity recreation. It does not affect SDK preview or persist a
+default preference. The experiment records `requested_speech_rate`, validates a
+finite multiplier in 0.5..2.0, selects the exact voice, requests the rate through
+the public setter, then queues file synthesis only if accepted. Every connection
+receives an explicit rate, including 1.0×; a rejected setter records
+`speech_rate_rejected` rather than silently synthesizing at another rate.
+`SPEECH_RATE_ACCEPTED_<rate>` is API-acceptance evidence, not an actual-rate claim.
+
+PCM, reported sample rate, and provider WAV are preserved unmodified. Follow the
+README comparison at 1.0×, 0.9×, and 1.2× using identical voice/text, exporting
+each capture before another request. Play saved files at normal player speed;
+compare their audio durations, complete speech, voice identity, pitch, and quality.
+The earlier captures have no requested-rate field and are not a controlled 1.0×
+baseline. Do not infer a speed change from synthesis elapsed time or setter success.
+No device is connected locally; native speed control remains **unverified**.
+
+Local 0.1.7 verification: the focused experiment/capture suites pass (26 tests),
+all 69 JVM tests pass, and assembleDebug/lintDebug pass. New coverage verifies
+explicit 0.9×/1.0×/1.2× requests before queuing, requested-rate evidence without
+modified PCM, invalid/nonfinite/out-of-range values, setter rejection without
+fallback, setter exceptions without private messages, and cancellation during
+the rate request. SDK-only captures omit the field. APK inspection confirms
+0.1.7 / code 8 and minimum/target API 26/35. Lint has no errors; existing warnings
+concern pinned dependencies, backup rules, and the document writer's stream-close
+analysis. The selector's real-device UI/recreation and actual GenAI rate effects
+await the owner's comparison; no rate-adjusted device result is claimed.
 
 ## Device protocol
 
@@ -449,7 +745,13 @@ Each request creates `no_backup/captures/capture-<random>/` with:
   Version 0.1.1 records `PREFLIGHT_MODEL_AVAILABLE` before invoking synthesis so
   an eventual SDK error can be compared with the successful readiness check.
 - `metadata.properties`: locale, voice, text length, byte/chunk totals, elapsed
-  time, SDK version, and outcome. Audio format fields are explicitly unknown.
+  time, SDK version, source, and outcome. SDK preview format fields remain unknown;
+  file experiments record the actual provider format, selected platform voice,
+  and provider-file length. Version 0.1.7 adds the requested file speech-rate
+  multiplier; it is not a measured effective speech rate and is absent from SDK
+  preview and older captures.
+- `synthesis.wav`: for file experiments only, the provider-written file. It is
+  independently compared against callback bytes during capture analysis.
 
 `completed` requires DONE plus nonempty output. `cancelled`, `sdk_error_<code>`,
 `failed`, `storage_error`, and the default `interrupted` describe partial captures.
@@ -477,13 +779,46 @@ app's storage in Android settings (also clears this app's other state).
 
 ## Exit decision
 
+**PASS: proceed with a normal Android TTS adapter backed by public Google Android
+`TextToSpeech.synthesizeToFile()` and its format/PCM callbacks.** This is a
+device/provider-specific feasibility pass for the tested 0.1.6 application on the
+S25 Ultra, not a release-readiness or general device-support claim.
+
+The evidence chain is:
+
+1. Silent file synthesis returned a complete owner-checked passage. Actual WAV
+   PCM exactly equals its callbacks and the earlier intended GenAI SDK preview.
+2. Provider callbacks and the WAV agree on 24 kHz mono PCM16 little-endian for the
+   analyzed voice. Long requests complete faster than playback; generation need
+   not be paced by audible output.
+3. The owner confirmed offline synthesis after installation and successful
+   promptly-screen-locked synthesis. Stop preserved cancelled partial output and
+   a subsequent request recovered the complete known-good long waveform.
+4. The owner reported correct rendering for all eight voices.
+
+Keep ML Kit for model discovery/status/downloads as needed, but do not build silent
+service synthesis on its preview `speak()` wrapper: no public playback toggle was
+found. The future backend must explicitly request the Google engine rather than
+the system default, retain exact voice/locale selection, forward actual provider
+format and frame-aligned PCM, and own cancellation/cleanup independently of the
+settings activity. Never route the bridge back into itself when it becomes the
+default engine, mute internal playback, or fabricate output.
+
+The adapter still needs its own verification of synchronous callback threading,
+queue/error/Stop behavior, unavailable models, interruption/recovery, Android TTS
+preview, @Voice, file requests, screen-off/offline reading, and 30-minute narration.
+Deep sleep/Doze, precise Stop latency, cold inference/cache behavior, other devices,
+and per-voice offline/screen-off coverage are not established by this gate pass.
+
+Decision rubric retained for future provider/device investigations:
+
 - Verified audio without playback: proceed with the normal TTS adapter.
 - Verified supported playback toggle: disable playback and proceed.
 - Mandatory playback: investigate supported alternatives; keep the gate open.
 - Only usable direct playback: decide explicitly whether to pursue standalone
   reader integration instead.
 
-Record the decision here with reproducible evidence before extracting
+Record each decision here with reproducible evidence before extracting
 `GenAIBackend` or adding a service. After a pass, validate the synchronous adapter
 with Android TTS preview, @Voice, file synthesis, cancellation, screen-off/offline
 operation, and 30-minute narration as specified in the implementation checklist.

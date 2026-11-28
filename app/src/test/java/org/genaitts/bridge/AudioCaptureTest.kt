@@ -5,6 +5,7 @@ import java.io.File
 import java.util.Properties
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +40,7 @@ class AudioCaptureTest {
     assertEquals("unknown", metadata.getProperty("sample_rate_hz"))
     assertEquals("unknown", metadata.getProperty("channels"))
     assertEquals("unknown", metadata.getProperty("encoding"))
+    assertNull(metadata.getProperty("requested_speech_rate"))
   }
 
   @Test fun interruptedCapturePreservesPartialAudioWithoutClaimingCompletion() {

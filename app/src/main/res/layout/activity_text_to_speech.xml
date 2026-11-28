@@ -73,11 +73,33 @@
 
     <Button
         android:id="@+id/query_voices_button"
-        android:layout_above="@id/synthesis_controls"
+        android:layout_above="@id/file_rate_controls"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
         android:padding="8dp"
         android:text="@string/button_query_voices" />
+
+    <LinearLayout
+        android:id="@+id/file_rate_controls"
+        android:layout_above="@id/synthesis_controls"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp">
+        <TextView
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:labelFor="@id/file_speech_rate"
+            android:text="@string/label_file_speech_rate" />
+        <Spinner
+            android:id="@+id/file_speech_rate"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:minHeight="48dp"
+            android:spinnerMode="dropdown" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/preparation_controls"

@@ -3,10 +3,13 @@
 An experimental Android application working toward exposing Google's ML Kit
 GenAI speech synthesis through Android's standard `TextToSpeech` API.
 
-**Current stage: Milestone 0 — synthesis feasibility.** The application discovers
-voices, downloads models, auditions speech, and captures emitted audio and timing
-data. It is not yet a system TTS engine and cannot yet be selected in @Voice Aloud
-Reader. The SDK's internal playback behavior must be resolved first.
+**Milestone 0 — synthesis feasibility: passed on the tested S25 Ultra.** The
+application discovers voices, downloads models, auditions speech, and captures
+emitted audio and timing data. It is not yet a system TTS engine and cannot yet be selected in @Voice Aloud
+Reader. Public Android file synthesis has produced the same audio as the GenAI
+preview without audible playback on the tested S25 Ultra. All eight voices rendered
+correctly according to the owner; the evidence and next integration work are
+tracked in the [feasibility guide](docs/feasibility.md).
 
 ## What is included
 
@@ -20,7 +23,9 @@ Reader. The SDK's internal playback behavior must be resolved first.
 - A **Copy diagnostics** action for speech-provider versions and independent Android voice discovery.
 - Explicit **Prepare voice data** using Android's exact-voice data-loading API, without playback.
 - **Test file synthesis** using public Android APIs, with provider-reported format and a separately
-  saveable audio file; synthesis-only behavior with GenAI voices still needs device verification.
+  saveable audio file; silent, complete star02 output verified on the tested S25 Ultra.
+- A requested file-rate selector (0.9×, 1.0×, 1.2×) for testing native Google speed
+  control; whether GenAI voices honor it is not yet verified.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
 
 The original recognition, translation, and earcon demos have been removed.
@@ -34,7 +39,8 @@ integration, and release APK publication are future milestones. See the
   preview and offline synthesis on **Galaxy S25 Ultra** (`SM-S938U1`, Android 17 / API 37).
 - Current Google **Speech Recognition & Synthesis** (`com.google.android.tts`).
 - Network access to install voice models. Offline synthesis after installation
-  was verified by the device owner for the tested voice, with Wi-Fi/mobile data off.
+  was verified by the device owner for star02 through both SDK preview and public
+  file synthesis. The file test used airplane mode on with Wi-Fi/Bluetooth off.
 - Android 8.0 / API 26 minimum for installation. Minimum SDK alone does not imply
   that GenAI voices are available on a device.
 
@@ -122,7 +128,37 @@ be a completed file experiment; it does not silently save an older successful ru
 
 After this focused test succeeds without audible output, repeat offline with
 Wi-Fi/mobile data off, then try a longer passage and cancellation. See the
-[feasibility guide](docs/feasibility.md) for the remaining milestone checks.
+[feasibility guide](docs/feasibility.md) for the recorded results and integration checks.
+
+### Compare requested speech rates (0.1.7)
+
+The **Requested file rate (test only)** selector offers **0.9×, 1.0×, and 1.2×**,
+defaulting to 1.0×. It applies only to **Test file synthesis**, not **Preview and
+capture**. Selection survives activity recreation but is not a saved app preference.
+Each file test explicitly calls public Android `setSpeechRate()` on its owned
+connection after exact voice selection and before queuing synthesis. No resampling,
+time-stretching, playback-speed change, or replacement WAV header is performed.
+
+1. Install 0.1.7 over the existing app. Query `en-US`, select `en-us-x-star02`, and
+   use the same short default passage for every rate. Keep media volume audible.
+2. Select **1.0×**, then tap **Test file synthesis**. Note any unexpected speech
+   during generation. After completion, export **Save capture (.txt)** and
+   **Save synthesized audio (.wav)** before running another request.
+3. Repeat with **0.9×**, then **1.2×**, keeping text and voice unchanged. Give the
+   exported files distinct names such as `rate-1.0.txt` / `rate-1.0.wav`,
+   `rate-0.9.txt` / `rate-0.9.wav`, and `rate-1.2.txt` / `rate-1.2.wav`.
+4. Play all three WAVs at the player's normal **1×** speed. Report whether pace
+   changes, speech remains complete/natural, and voice/pitch still sound right.
+   Send all three text captures for PCM/duration comparison.
+
+Metadata adds `requested_speech_rate` to each file experiment, including failed
+and cancelled ones. `SPEECH_RATE_ACCEPTED_<rate>` records setter success; rejection
+records `speech_rate_rejected` and queues no synthesis. Older captures have no
+rate field; their rate must not be inferred from the current UI selection.
+**Acceptance is not proof of effect:** Google may ignore the requested rate or
+apply it differently for GenAI voices. Compare actual audio duration/content,
+not the time the synthesis operation takes. Exact reciprocal duration scaling
+is not required, and speed support remains unverified until device comparison.
 
 ### Export a capture for audio analysis (0.1.5 and later)
 
@@ -259,13 +295,28 @@ missing-data flag. Its effectiveness on the reporting phone remains unverified.
 
 The public SDK exposes audio chunks and playback status but no documented
 playback-disable option. Selected-voice preview and offline operation were reported
-on the S25 Ultra, and an intact successful capture has been analyzed. Its signal
-strongly supports PCM16 little-endian; mono / 24 kHz remains a timing-consistent
-hypothesis rather than provider-confirmed format. Captured-content completeness,
-unpaced generation speed, screen-off operation, and the new public Android
-file-synthesis alternative still need hardware verification. See
+on the S25 Ultra. The public Android file experiment then returned complete
+24 kHz mono PCM16 little-endian speech without audible playback, confirmed by the
+owner. Its provider-written WAV payload exactly matches both the callbacks and
+the earlier GenAI SDK preview capture. The 7.08-second passage completed in
+2.194 seconds; a follow-up 169-character request produced different, good-sounding
+11.4-second audio in 2.998 seconds. A longer 3,942-character file request produced
+237.48 seconds of audio in 15.662 seconds while the owner promptly locked the
+screen and returned after about a minute; synthesis was silent and the WAV sounded
+correct. Cold inference speed, provider caching, and deep-sleep behavior remain
+unknown. The owner confirmed the preceding short file test was silent and offline,
+with airplane mode on and Wi-Fi/Bluetooth off. A long-request Stop test retained
+partial audio with `outcome=cancelled` and no DONE; its provider file had an
+unfinished WAV header, correctly preserved as partial evidence. The owner reported
+correct rendering for all eight voices; recovery after cancellation succeeded with
+a complete long request whose audio exactly matches the earlier known-good long
+WAV. Stop latency remains unmeasured. See
 [evidence and open questions](docs/feasibility.md).
-The Android adapter must wait until synthesis-only behavior is established.
+**The feasibility gate has passed for the tested device.** Next is shared-backend
+and Android TTS-service implementation using the public Google-bound file-synthesis
+path. Detailed offline/screen-off/cancellation evidence is for star02, not every
+voice. Android/@Voice integration, service lifecycle and queue handling, deep-sleep
+behavior, and 30-minute narration remain to be tested after implementation.
 
 ## License and provenance
 

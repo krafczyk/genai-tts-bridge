@@ -33,6 +33,7 @@ import android.widget.AutoCompleteTextView
 import android.widget.Button
 import android.widget.ListView
 import android.widget.ProgressBar
+import android.widget.Spinner
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,6 +72,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The explicit share action exports a finalized audio capture through a scoped read-only URI grant.
  * A file-only Android experiment captures provider format and an actual synthesized WAV; it does
  * not play that file. Text bundles and successful WAV files can be saved with the document picker.
+ * A requested-rate selector applies only to the file experiment; provider speed effects are unverified.
  * This activity does not register an Android TTS engine.
  */
 class TextToSpeechActivity : ComponentActivity() {
@@ -78,6 +80,8 @@ class TextToSpeechActivity : ComponentActivity() {
   private lateinit var inputText: TextInputEditText
   private lateinit var submitButton: Button
   private lateinit var fileSynthesisButton: Button
+  private lateinit var fileSpeechRateSpinner: Spinner
+  private val fileSpeechRates = listOf(0.9f, 1.0f, 1.2f)
   private lateinit var queryVoicesButton: Button
   private lateinit var stopButton: Button
   private lateinit var diagnosticsButton: Button
@@ -133,6 +137,13 @@ class TextToSpeechActivity : ComponentActivity() {
     inputText = findViewById(R.id.input_text)
     submitButton = findViewById(R.id.submit_button)
     fileSynthesisButton = findViewById(R.id.file_synthesis_button)
+    fileSpeechRateSpinner = findViewById(R.id.file_speech_rate)
+    fileSpeechRateSpinner.adapter = ArrayAdapter(
+      this, android.R.layout.simple_spinner_item,
+      fileSpeechRates.map { getString(R.string.file_speech_rate_option, it) },
+    ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+    val restoredRate = savedInstanceState?.getFloat("file_speech_rate", 1.0f) ?: 1.0f
+    fileSpeechRateSpinner.setSelection(fileSpeechRates.indexOf(restoredRate).takeIf { it >= 0 } ?: 1)
     queryVoicesButton = findViewById(R.id.query_voices_button)
     stopButton = findViewById(R.id.stop_button)
     diagnosticsButton = findViewById(R.id.diagnostics_button)
@@ -184,9 +195,10 @@ class TextToSpeechActivity : ComponentActivity() {
     setBusy(false)
   }
 
-  /** Retains only the pending private-cache filename in [outState] across document-picker recreation. */
+  /** Retains the requested file rate and scoped pending cache filename in [outState] across recreation. */
   override fun onSaveInstanceState(outState: Bundle) {
     pendingCaptureExport?.let { outState.putString("pending_capture_export", it.name) }
+    outState.putFloat("file_speech_rate", fileSpeechRates[fileSpeechRateSpinner.selectedItemPosition])
     super.onSaveInstanceState(outState)
   }
 
@@ -379,6 +391,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private fun synthesizeFile() {
     val voice = selectedVoice
     val text = inputText.text.toString()
+    val speechRate = fileSpeechRates[fileSpeechRateSpinner.selectedItemPosition]
     if (voice == null || text.isBlank()) {
       statusText.setText(R.string.text_select_voice_and_text)
       return
@@ -392,7 +405,7 @@ class TextToSpeechActivity : ComponentActivity() {
         statusText.setText(R.string.text_voice_not_ready)
         return@launchOperation
       }
-      statusText.setText(R.string.text_file_synthesizing)
+      statusText.text = getString(R.string.text_file_synthesizing, speechRate)
       val format = withContext(Dispatchers.IO) {
         val root = File(noBackupFilesDir, "captures")
         check(root.isDirectory || root.mkdirs())
@@ -400,10 +413,11 @@ class TextToSpeechActivity : ComponentActivity() {
         runFileSynthesisExperiment(
           AndroidVoiceCatalogProbe(applicationContext), directory,
           voice.name, voice.locale.toLanguageTag(), text,
+          speechRate = speechRate,
         )
       }
       statusText.text = getString(
-        R.string.text_file_synthesis_saved, format.sampleRateHz, format.channels, format.encoding,
+        R.string.text_file_synthesis_saved, format.sampleRateHz, format.channels, format.encoding, speechRate,
       )
     }
   }
@@ -657,6 +671,7 @@ class TextToSpeechActivity : ComponentActivity() {
     val controlsBusy = busy || pendingCaptureExport != null
     submitButton.isEnabled = !controlsBusy
     fileSynthesisButton.isEnabled = !controlsBusy && selectedVoice != null
+    fileSpeechRateSpinner.isEnabled = !controlsBusy
     queryVoicesButton.isEnabled = !controlsBusy
     voicesListView.isEnabled = !controlsBusy
     localeSpinner.isEnabled = !controlsBusy

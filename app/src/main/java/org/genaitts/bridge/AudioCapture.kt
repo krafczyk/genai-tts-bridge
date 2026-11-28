@@ -56,6 +56,9 @@ internal class AudioCapture(
   /** Final provider-written synthesis.wav length, including partial/empty file outcomes. */
   var synthesisFileBytes: Long? = null
 
+  /** Requested file-experiment rate multiplier, not a measured or provider-confirmed actual rate. */
+  var requestedSpeechRate: Float? = null
+
   /** Records a supported provider format; rejects changes mid-utterance and propagates I/O errors. */
   fun format(value: CaptureAudioFormat) {
     check(!closed)
@@ -119,6 +122,7 @@ internal class AudioCapture(
           setProperty("encoding", reportedFormat?.encoding ?: "unknown")
           platformVoice?.let { setProperty("platform_voice", it) }
           synthesisFileBytes?.let { setProperty("synthesis_file_bytes", it.toString()) }
+          requestedSpeechRate?.let { setProperty("requested_speech_rate", it.toString()) }
           setProperty("sdk", "com.google.mlkit:genai-text-to-speech:1.0.0-alpha1")
         }
         File(directory, "metadata.properties").outputStream().use {
