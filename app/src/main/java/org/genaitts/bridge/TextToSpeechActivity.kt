@@ -69,13 +69,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Explicit voice-data preparation may download data by selecting the exact offline Android voice
  * on a separate owned connection; it never plays speech or changes the system default.
  * The explicit share action exports a finalized audio capture through a scoped read-only URI grant.
- * A lossless text export uses Android's document picker to save at a user-selected location.
+ * A file-only Android experiment captures provider format and an actual synthesized WAV; it does
+ * not play that file. Text bundles and successful WAV files can be saved with the document picker.
  * This activity does not register an Android TTS engine.
  */
 class TextToSpeechActivity : ComponentActivity() {
   private lateinit var speechSynthesizer: SpeechSynthesizer
   private lateinit var inputText: TextInputEditText
   private lateinit var submitButton: Button
+  private lateinit var fileSynthesisButton: Button
   private lateinit var queryVoicesButton: Button
   private lateinit var stopButton: Button
   private lateinit var diagnosticsButton: Button
@@ -95,12 +97,17 @@ class TextToSpeechActivity : ComponentActivity() {
   private val rejectedVoices = mutableSetOf<String>()
   private var lastSynthesisError: Pair<String, Int>? = null
   private var lastVoicePreparation: Pair<String, String>? = null
-  private var pendingTextCapture: File? = null
+  private var pendingCaptureExport: File? = null
   private val saveCaptureDocument = registerForActivityResult(
     ActivityResultContracts.CreateDocument("text/plain")
-  ) { destination ->
-    val bundle = pendingTextCapture
-    pendingTextCapture = null
+  ) { destination -> onExportDestination(destination) }
+  private val saveAudioDocument = registerForActivityResult(
+    ActivityResultContracts.CreateDocument("audio/wav")
+  ) { destination -> onExportDestination(destination) }
+
+  private fun onExportDestination(destination: Uri?) {
+    val bundle = pendingCaptureExport
+    pendingCaptureExport = null
     when {
       destination == null -> {
         statusText.setText(R.string.text_capture_save_cancelled)
@@ -110,7 +117,7 @@ class TextToSpeechActivity : ComponentActivity() {
         statusText.setText(R.string.text_capture_save_expired)
         setBusy(false)
       }
-      else -> launchOperation { saveTextCapture(bundle, destination) }
+      else -> launchOperation { writeCaptureDocument(bundle, destination) }
     }
   }
 
@@ -118,11 +125,14 @@ class TextToSpeechActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_text_to_speech)
-    pendingTextCapture = savedInstanceState?.getString("pending_capture_text")
-      ?.takeIf { it == File(it).name && it.startsWith("capture-text-") && it.endsWith(".txt") }
+    pendingCaptureExport = savedInstanceState?.getString("pending_capture_export")
+      ?.takeIf { it == File(it).name &&
+        ((it.startsWith("capture-text-") && it.endsWith(".txt")) ||
+          (it.startsWith("capture-audio-") && it.endsWith(".wav"))) }
       ?.let { File(File(cacheDir, "capture-exports"), it) }
     inputText = findViewById(R.id.input_text)
     submitButton = findViewById(R.id.submit_button)
+    fileSynthesisButton = findViewById(R.id.file_synthesis_button)
     queryVoicesButton = findViewById(R.id.query_voices_button)
     stopButton = findViewById(R.id.stop_button)
     diagnosticsButton = findViewById(R.id.diagnostics_button)
@@ -152,6 +162,7 @@ class TextToSpeechActivity : ComponentActivity() {
     }
     queryVoicesButton.setOnClickListener { launchOperation { queryVoices() } }
     submitButton.setOnClickListener { speakText() }
+    fileSynthesisButton.setOnClickListener { synthesizeFile() }
     diagnosticsButton.setOnClickListener { launchOperation { copyDiagnostics() } }
     prepareVoiceButton.setOnClickListener { launchOperation { prepareSelectedVoice() } }
     shareCaptureButton.setOnClickListener { showCaptureExportOptions() }
@@ -175,7 +186,7 @@ class TextToSpeechActivity : ComponentActivity() {
 
   /** Retains only the pending private-cache filename in [outState] across document-picker recreation. */
   override fun onSaveInstanceState(outState: Bundle) {
-    pendingTextCapture?.let { outState.putString("pending_capture_text", it.name) }
+    pendingCaptureExport?.let { outState.putString("pending_capture_export", it.name) }
     super.onSaveInstanceState(outState)
   }
 
@@ -195,7 +206,7 @@ class TextToSpeechActivity : ComponentActivity() {
   }
 
   private fun launchOperation(block: suspend () -> Unit) {
-    if (operationJob?.isCompleted == false || pendingTextCapture != null) return
+    if (operationJob?.isCompleted == false || pendingCaptureExport != null) return
     setBusy(true)
     operationJob = lifecycleScope.launch {
       try {
@@ -217,6 +228,8 @@ class TextToSpeechActivity : ComponentActivity() {
         }
       } catch (_: NoCaptureAvailableException) {
         statusText.setText(R.string.text_no_capture_available)
+      } catch (error: FileSynthesisFailure) {
+        statusText.text = getString(R.string.text_file_synthesis_failed, error.result)
       } catch (error: Exception) {
         // SDK exception messages may contain input; expose only the exception type.
         statusText.text = getString(R.string.text_operation_failed, error.javaClass.simpleName)
@@ -363,6 +376,38 @@ class TextToSpeechActivity : ComponentActivity() {
     directory
   }
 
+  private fun synthesizeFile() {
+    val voice = selectedVoice
+    val text = inputText.text.toString()
+    if (voice == null || text.isBlank()) {
+      statusText.setText(R.string.text_select_voice_and_text)
+      return
+    }
+    if (text.length > TextToSpeech.getMaxSpeechInputLength()) {
+      statusText.text = getString(R.string.text_file_input_too_long, TextToSpeech.getMaxSpeechInputLength())
+      return
+    }
+    launchOperation {
+      if (withContext(Dispatchers.IO) { speechSynthesizer.checkStatus(voice) } != FeatureStatus.AVAILABLE) {
+        statusText.setText(R.string.text_voice_not_ready)
+        return@launchOperation
+      }
+      statusText.setText(R.string.text_file_synthesizing)
+      val format = withContext(Dispatchers.IO) {
+        val root = File(noBackupFilesDir, "captures")
+        check(root.isDirectory || root.mkdirs())
+        val directory = java.nio.file.Files.createTempDirectory(root.toPath(), "capture-").toFile()
+        runFileSynthesisExperiment(
+          AndroidVoiceCatalogProbe(applicationContext), directory,
+          voice.name, voice.locale.toLanguageTag(), text,
+        )
+      }
+      statusText.text = getString(
+        R.string.text_file_synthesis_saved, format.sampleRateHz, format.channels, format.encoding,
+      )
+    }
+  }
+
   private suspend fun checkFeatureStatusAndDownload(voice: VoiceInfo) {
     if (clientRefreshNeeded) refreshVoiceList(currentLocale, voice.key())
     val refreshedVoice = selectedVoice
@@ -499,9 +544,16 @@ class TextToSpeechActivity : ComponentActivity() {
   private fun showCaptureExportOptions() {
     android.app.AlertDialog.Builder(this)
       .setTitle(R.string.capture_export_title)
-      .setItems(arrayOf(getString(R.string.option_save_capture_text), getString(R.string.option_share_capture_zip))) { _, choice ->
+      .setItems(arrayOf(
+        getString(R.string.option_save_capture_text), getString(R.string.option_share_capture_zip),
+        getString(R.string.option_save_synthesis_audio),
+      )) { _, choice ->
         launchOperation {
-          if (choice == 0) prepareTextCaptureSave() else shareLatestCapture()
+          when (choice) {
+            0 -> prepareTextCaptureSave()
+            1 -> shareLatestCapture()
+            2 -> prepareAudioCaptureSave()
+          }
         }
       }.show()
   }
@@ -516,23 +568,40 @@ class TextToSpeechActivity : ComponentActivity() {
       }
       createCaptureTextBundle(archive, directory) { context.ensureActive() }
     }
-    pendingTextCapture = bundle
+    pendingCaptureExport = bundle
     statusText.setText(R.string.text_choose_capture_destination)
     try {
       saveCaptureDocument.launch("genai-tts-capture.txt")
     } catch (error: Exception) {
-      pendingTextCapture = null
+      pendingCaptureExport = null
       throw error
     }
   }
 
-  private suspend fun saveTextCapture(bundle: File, destination: Uri) {
+  private suspend fun prepareAudioCaptureSave() {
+    statusText.setText(R.string.text_exporting_capture)
+    val audio = withContext(Dispatchers.IO) {
+      val context = currentCoroutineContext()
+      snapshotLatestSynthesisFile(File(noBackupFilesDir, "captures"), File(cacheDir, "capture-exports")) {
+        context.ensureActive()
+      }
+    }
+    pendingCaptureExport = audio
+    statusText.setText(R.string.text_choose_audio_destination)
+    try {
+      saveAudioDocument.launch("genai-tts-synthesis.wav")
+    } catch (error: Exception) {
+      pendingCaptureExport = null
+      throw error
+    }
+  }
+
+  private suspend fun writeCaptureDocument(bundle: File, destination: Uri) {
     try {
       withContext(Dispatchers.IO) {
         val context = currentCoroutineContext()
-        val output = contentResolver.openOutputStream(destination, "w")
-          ?: throw IOException("Cannot open capture destination")
-        output.use { target ->
+        (contentResolver.openOutputStream(destination, "w")
+          ?: throw IOException("Cannot open capture destination")).use { target ->
           bundle.inputStream().use { input ->
             val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
             while (true) {
@@ -544,7 +613,8 @@ class TextToSpeechActivity : ComponentActivity() {
           }
         }
       }
-      statusText.setText(R.string.text_capture_text_saved)
+      statusText.setText(if (bundle.extension == "wav") R.string.text_capture_audio_saved
+        else R.string.text_capture_text_saved)
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (error: Exception) {
@@ -584,8 +654,9 @@ class TextToSpeechActivity : ComponentActivity() {
   }
 
   private fun setBusy(busy: Boolean) {
-    val controlsBusy = busy || pendingTextCapture != null
+    val controlsBusy = busy || pendingCaptureExport != null
     submitButton.isEnabled = !controlsBusy
+    fileSynthesisButton.isEnabled = !controlsBusy && selectedVoice != null
     queryVoicesButton.isEnabled = !controlsBusy
     voicesListView.isEnabled = !controlsBusy
     localeSpinner.isEnabled = !controlsBusy

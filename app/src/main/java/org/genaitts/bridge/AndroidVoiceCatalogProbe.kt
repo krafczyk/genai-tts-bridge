@@ -3,9 +3,19 @@ package org.genaitts.bridge
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioFormat
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.io.File
+import java.nio.ByteOrder
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -13,9 +23,11 @@ import kotlinx.coroutines.withContext
  * [requestVoice] explicitly selects one exact voice to trigger its documented data download.
  * Requests Google after checking registration. Android may fall back on binding failure, so the
  * report distinguishes requested/default engines and preparation refuses absent/ambiguous voices.
- * Never speaks or changes system settings. Owns a separate connection until [close].
+ * [synthesizeToFile] is an explicit file-only experiment with provider format/audio callbacks;
+ * it never calls speak, plays a file, or changes system settings. Owns a connection until [close].
+ * Callers must serialize catalog, selection, file requests, and close on this instance.
  */
-internal class AndroidVoiceCatalogProbe(private val context: Context) : VoiceDataInstaller {
+internal class AndroidVoiceCatalogProbe(private val context: Context) : FileSynthesisEngine {
   private var engine: TextToSpeech? = null
   private val initialized = CompletableDeferred<Int>()
   private var registeredEngines: List<String>? = null
@@ -68,11 +80,86 @@ internal class AndroidVoiceCatalogProbe(private val context: Context) : VoiceDat
     } == true
   }
 
-  /** Shuts down only this probe's engine connection, which has never queued speech. */
+  /**
+   * Queues one public file request for [text] at private [destination], with unique callback ID.
+   * Initialization/selection must precede collection. Emits format, unmodified PCM, and terminal
+   * status/error; rejects oversized input and synchronous request/listener failures. Bounded,
+   * blocking callback sends preserve chunks under backpressure. Cancellation stops this request;
+   * no speaker request is queued. Provider exceptions propagate without exposing their messages.
+   */
+  override fun synthesizeToFile(text: String, destination: File): Flow<FileSynthesisEvent> = callbackFlow {
+    check(!closed)
+    require(text.isNotBlank() && text.length <= TextToSpeech.getMaxSpeechInputLength())
+    val client = checkNotNull(engine)
+    val utterance = UUID.randomUUID().toString()
+    fun send(id: String?, event: FileSynthesisEvent) {
+      if (id == utterance) trySendBlocking(event)
+    }
+    val listener = object : UtteranceProgressListener() {
+      override fun onBeginSynthesis(id: String?, rate: Int, encoding: Int, channels: Int) {
+        val endian = if (ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) "le" else "be"
+        val format = when (encoding) {
+          AudioFormat.ENCODING_PCM_16BIT -> "pcm_s16$endian"
+          AudioFormat.ENCODING_PCM_8BIT -> "pcm_u8"
+          AudioFormat.ENCODING_PCM_FLOAT -> "pcm_f32$endian"
+          else -> "unsupported_$encoding"
+        }
+        send(id, FileSynthesisEvent.Format(CaptureAudioFormat(rate, channels, format)))
+      }
+      override fun onAudioAvailable(id: String?, audio: ByteArray?) {
+        if (audio != null) send(id, FileSynthesisEvent.Audio(audio.copyOf()))
+      }
+      override fun onStart(id: String?) = send(id, FileSynthesisEvent.Status("START"))
+      override fun onDone(id: String?) {
+        if (id == utterance) {
+          trySendBlocking(FileSynthesisEvent.Done)
+          this@callbackFlow.close()
+        }
+      }
+      @Deprecated("Required legacy Android callback; delegates to the error-code overload")
+      override fun onError(id: String?) = onError(id, TextToSpeech.ERROR)
+      override fun onError(id: String?, code: Int) {
+        if (id == utterance) {
+          trySendBlocking(FileSynthesisEvent.Error(code))
+          this@callbackFlow.close()
+        }
+      }
+      override fun onStop(id: String?, interrupted: Boolean) {
+        if (id == utterance) {
+          trySendBlocking(FileSynthesisEvent.Status("STOP"))
+          this@callbackFlow.close()
+        }
+      }
+    }
+    try {
+      check(client.setOnUtteranceProgressListener(listener) == TextToSpeech.SUCCESS)
+      val result = client.synthesizeToFile(text, Bundle(), destination, utterance)
+      if (result != TextToSpeech.SUCCESS) {
+        trySendBlocking(FileSynthesisEvent.Error(result))
+        this@callbackFlow.close()
+      } else {
+        trySendBlocking(FileSynthesisEvent.Status("REQUEST_ACCEPTED"))
+      }
+      awaitClose {}
+    } finally {
+      try {
+        client.stop()
+      } finally {
+        client.setOnUtteranceProgressListener(null)
+      }
+    }
+  }
+
+  /** Idempotently stops file synthesis, if any, and shuts down only this owned connection. */
   override fun close() {
     if (closed) return
     closed = true
-    engine?.shutdown()
+    val client = engine
     engine = null
+    try {
+      client?.stop()
+    } finally {
+      client?.shutdown()
+    }
   }
 }

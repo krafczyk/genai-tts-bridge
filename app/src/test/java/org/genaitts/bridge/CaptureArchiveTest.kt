@@ -114,6 +114,71 @@ class CaptureArchiveTest {
     assertTrue(second.isFile)
   }
 
+  @Test fun fileExperimentExportsActualProviderFileButLegacyCaptureDoesNot() {
+    val captures = temporary.newFolder("captures")
+    val source = capture(captures, "file", byteArrayOf(1, 2), modified = 1_000)
+    File(source, "synthesis.wav").writeBytes(byteArrayOf(9, 8, 7))
+    File(source, "metadata.properties").appendText("source=android_synthesize_to_file\nsynthesis_file_bytes=3\n")
+    ZipFile(archiveLatestCapture(captures, File(temporary.root, "exports"))).use { zip ->
+      assertEquals(setOf("audio.bin", "events.tsv", "metadata.properties", "synthesis.wav"),
+        zip.entries().asSequence().map { it.name }.toSet())
+      assertArrayEquals(byteArrayOf(9, 8, 7), zip.getInputStream(zip.getEntry("synthesis.wav")).use { it.readBytes() })
+    }
+    File(source, "metadata.properties").writeText("outcome=completed\naudio_bytes=2\n")
+    ZipFile(archiveLatestCapture(captures, File(temporary.root, "exports"))).use { zip ->
+      assertEquals(3, zip.size())
+    }
+  }
+
+  @Test fun inconsistentProviderFileIsSkippedAndPartialFileCanBeSharedButNotSavedAsSuccess() {
+    val captures = temporary.newFolder("captures")
+    val source = capture(captures, "file", byteArrayOf(1, 2), modified = 1_000, outcome = "cancelled")
+    File(source, "synthesis.wav").writeBytes(byteArrayOf(9))
+    File(source, "metadata.properties").appendText("source=android_synthesize_to_file\nsynthesis_file_bytes=2\n")
+    assertThrows(NoCaptureAvailableException::class.java) {
+      archiveLatestCapture(captures, File(temporary.root, "exports"))
+    }
+    File(source, "metadata.properties").appendText("synthesis_file_bytes=1\n")
+    assertTrue(archiveLatestCapture(captures, File(temporary.root, "exports")).isFile)
+    assertThrows(NoCaptureAvailableException::class.java) {
+      snapshotLatestSynthesisFile(captures, File(temporary.root, "exports"))
+    }
+  }
+
+  @Test fun audioSnapshotPreservesSourceAndDoesNotSelectAnOlderSuccessAfterPreview() {
+    val captures = temporary.newFolder("captures")
+    val exports = temporary.newFolder("exports")
+    val source = capture(captures, "file", byteArrayOf(1, 2), modified = 1_000)
+    File(source, "synthesis.wav").writeBytes(byteArrayOf(9, 8, 7))
+    File(source, "metadata.properties").apply {
+      appendText("source=android_synthesize_to_file\nsynthesis_file_bytes=3\n")
+      setLastModified(1_000)
+    }
+    val first = snapshotLatestSynthesisFile(captures, exports)
+    assertArrayEquals(byteArrayOf(9, 8, 7), first.readBytes())
+    assertNotEquals(first, snapshotLatestSynthesisFile(captures, exports))
+    capture(captures, "newer-preview", byteArrayOf(1), modified = 2_000)
+    assertThrows(NoCaptureAvailableException::class.java) { snapshotLatestSynthesisFile(captures, exports) }
+    assertArrayEquals(byteArrayOf(9, 8, 7), first.readBytes())
+    assertArrayEquals(byteArrayOf(9, 8, 7), File(source, "synthesis.wav").readBytes())
+  }
+
+  @Test fun cancellationRemovesOnlyTheNewAudioSnapshot() {
+    val captures = temporary.newFolder("captures")
+    val exports = temporary.newFolder("exports")
+    val source = capture(captures, "file", byteArrayOf(1, 2), modified = 1_000)
+    File(source, "synthesis.wav").writeBytes(ByteArray(32_768))
+    File(source, "metadata.properties").appendText("source=android_synthesize_to_file\nsynthesis_file_bytes=32768\n")
+    val prior = snapshotLatestSynthesisFile(captures, exports)
+    var checks = 0
+    assertThrows(CancellationException::class.java) {
+      snapshotLatestSynthesisFile(captures, exports) {
+        if (++checks == 5) throw CancellationException("cancel")
+      }
+    }
+    assertEquals(listOf(prior), exports.listFiles()!!.toList())
+  }
+
   private fun capture(
     root: File,
     name: String,

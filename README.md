@@ -19,6 +19,8 @@ Reader. The SDK's internal playback behavior must be resolved first.
 - **Export capture** saves a lossless `.txt` bundle with Android's file picker, or shares a ZIP.
 - A **Copy diagnostics** action for speech-provider versions and independent Android voice discovery.
 - Explicit **Prepare voice data** using Android's exact-voice data-loading API, without playback.
+- **Test file synthesis** using public Android APIs, with provider-reported format and a separately
+  saveable audio file; synthesis-only behavior with GenAI voices still needs device verification.
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
 
 The original recognition, translation, and earcon demos have been removed.
@@ -82,7 +84,47 @@ Captures accumulate until you remove them or clear app data; monitor free space
 during extended experiments. Google's SDK/service manages its own models and
 network behavior.
 
-### Export a capture for audio analysis (0.1.5)
+### Test synthesis without speaker playback (0.1.6)
+
+1. Query `en-US` and select the same voice that worked in preview, such as
+   `en-us-x-star02`. Keep the short default passage for this first test.
+2. Leave media volume audible, then tap **Test file synthesis**. Wait for its
+   result (up to two minutes). **Did you hear any speech during this step?**
+   The app calls Android's file-synthesis API and does not play the resulting file.
+3. Record the displayed result, including sample rate, channels, and encoding.
+   A completed request is not yet proof of complete speech or no provider playback.
+4. Before running another preview, choose **Export capture → Save capture (.txt)**,
+   save it in Downloads, and attach the file to the conversation. A failed test's
+   text bundle is useful too; it retains the failure code and partial output.
+5. If the test completed, choose **Export capture → Save synthesized audio (.wav)**.
+   Save it in Downloads, then explicitly open it in an audio player. Confirm that
+   it uses the intended GenAI voice and includes the complete default passage,
+   from “The morning” through “a church bell rang.” Note any gaps or distortion.
+
+The file experiment uses a separate owned Google Android TTS connection, selects
+one exact offline name/locale match, and verifies the selection. It does not use
+muting or routing tricks. The engine's missing-data flag is recorded but does not
+prevent an actual request, since that flag remained set on the phone with working
+GenAI preview. Missing/ambiguous voices and selection rejection fail explicitly.
+Stop, timeout, and activity destruction stop/close the owned connection. Input is
+limited to Android's advertised maximum; errors do not trigger fallback speech.
+Android may fall back when binding an engine, so compare the saved voice with the
+GenAI preview; selected-name metadata alone is not proof of acoustic identity.
+
+Capture metadata identifies `source=android_synthesize_to_file`, the exact
+`platform_voice`, and format from `onBeginSynthesis()`. `audio.bin` still contains
+unmodified callback PCM; `synthesis.wav` is the actual provider-written file, not
+a fabricated header. Format/channel changes, misaligned chunks, missing format,
+missing DONE, empty audio, or empty output cannot be marked completed. Exported
+`.txt`/`.zip` bundles include that fixed additional file when present, even for
+partial outcomes. Direct `.wav` saving requires the latest eligible capture to
+be a completed file experiment; it does not silently save an older successful run.
+
+After this focused test succeeds without audible output, repeat offline with
+Wi-Fi/mobile data off, then try a longer passage and cancellation. See the
+[feasibility guide](docs/feasibility.md) for the remaining milestone checks.
+
+### Export a capture for audio analysis (0.1.5 and later)
 
 1. Use known test text, select the voice, and run **Preview and capture**.
 2. Wait for completion or a terminal error, then tap **Export capture**.
@@ -93,7 +135,8 @@ network behavior.
 
 This is a lossless text container, not just a report: it carries the original
 capture ZIP as Base64, with its byte count and SHA-256. It retains all generated
-audio in `audio.bin`, `events.tsv`, and `metadata.properties`. Base64 is encoding,
+audio in `audio.bin`, `events.tsv`, and `metadata.properties`, plus `synthesis.wav`
+for Android file experiments when present. Base64 is encoding,
 not encryption, so the spoken content remains recoverable. Use the short passage
 below to keep the text attachment small. Source text is not added separately.
 
@@ -104,7 +147,8 @@ Save action; it is separate from the document picker used by text export.
 The latest finalized capture is chosen by metadata-file modification time, with
 its original outcome preserved. Failed/cancelled captures (including zero-byte
 audio) can be shared as diagnostic evidence. Missing, malformed, or byte-count-
-inconsistent captures are skipped. Other files in the capture folder are excluded.
+inconsistent captures are skipped, including mismatched provider-file sizes.
+Other files in the capture folder are excluded.
 The ZIP is created in app-private cache; only the chosen archive gets a temporary
 read grant through Android's share mechanism. Source captures are not modified.
 Previous exports are retained for recipients and Android may evict cached copies.
@@ -214,9 +258,13 @@ missing-data flag. Its effectiveness on the reporting phone remains unverified.
 ## Feasibility gate
 
 The public SDK exposes audio chunks and playback status but no documented
-playback-disable option. No assumption about chunk format, complete utterances,
-faster-than-real-time generation, screen-off operation, or offline support has
-been validated on hardware. See [evidence and open questions](docs/feasibility.md).
+playback-disable option. Selected-voice preview and offline operation were reported
+on the S25 Ultra, and an intact successful capture has been analyzed. Its signal
+strongly supports PCM16 little-endian; mono / 24 kHz remains a timing-consistent
+hypothesis rather than provider-confirmed format. Captured-content completeness,
+unpaced generation speed, screen-off operation, and the new public Android
+file-synthesis alternative still need hardware verification. See
+[evidence and open questions](docs/feasibility.md).
 The Android adapter must wait until synthesis-only behavior is established.
 
 ## License and provenance

@@ -21,6 +21,14 @@
     <string name="hint_input_text">Enter text to speak</string>
     <string name="default_preview_text">The morning was clear and bright. A gentle breeze stirred the leaves, and somewhere in the distance, a church bell rang.</string>
     <string name="button_submit">Preview and capture</string>
+    <string name="button_file_synthesis">Test file synthesis</string>
+    <string name="text_file_synthesizing">Testing Android file synthesis with the exact selected voice (up to two minutes). No speech should play. Note any unexpected playback.</string>
+    <string name="text_file_synthesis_saved">File request completed: %1$d Hz, channels: %2$d, %3$s. Did any speech play? Export the capture, then save the synthesized audio separately to check all words.</string>
+    <string name="text_file_synthesis_failed">File experiment: %1$s. Export capture to share the failure evidence.</string>
+    <string name="text_file_input_too_long">Character limit for the file experiment: %1$d. Use the short default passage.</string>
+    <string name="option_save_synthesis_audio">Save synthesized audio (.wav)</string>
+    <string name="text_choose_audio_destination">Choose Downloads and tap Save. Open the saved audio afterward to check its voice and complete spoken text.</string>
+    <string name="text_capture_audio_saved">Synthesized audio saved. Open the .wav file you chose and compare all words and the voice with the preview.</string>
     <string name="button_query_voices">Query voices</string>
     <string name="button_stop">Stop</string>
     <string name="button_tts_settings">Android TTS settings</string>
@@ -37,7 +45,7 @@
     <string name="share_capture_title">Share audio capture ZIP</string>
     <string name="text_exporting_capture">Preparing the latest finalized audio capture for sharing…</string>
     <string name="text_capture_export_ready">Capture ZIP ready to share. It contains generated speech, chunk timings, and request metadata.</string>
-    <string name="text_no_capture_available">No finalized capture is available. Run Preview and capture, wait for it to finish, then tap Export capture.</string>
+    <string name="text_no_capture_available">No eligible capture is available. Run a capture and wait for it to finish. Saving .wav audio requires the latest capture to be a successful Test file synthesis; .txt/.zip can include failed experiments.</string>
     <string name="text_share_unavailable">No application is available to receive the capture ZIP.</string>
     <string name="button_prepare_voice_data">Prepare voice data</string>
     <string name="text_preparing_voice_data">Requesting data for the exact Android voice. A download may start; keep the device online. Waiting up to two minutes for the engine’s not-installed flag to clear. No preview is played.</string>

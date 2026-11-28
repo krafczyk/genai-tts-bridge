@@ -45,6 +45,15 @@ Text-only attachment export must losslessly encode that ZIP with length/checksum
 metadata and save only to an explicit Android document-picker destination. Restore
 only a scoped pending cache filename across recreation. Destination writes can
 fail or be interrupted; never report a partial document as successfully saved.
+The explicit file-synthesis experiment must use public Android synthesizeToFile
+with the unique exact offline voice, never speak or auto-play its output. Capture
+onBeginSynthesis format and raw callbacks; do not guess a format when it is absent.
+Serialize it with all other UI work, stop/close its independent connection on all
+outcomes, and retain errors/partial files. Bundles may include only the fixed
+additional synthesis.wav for declared file experiments with consistent size
+metadata. Direct audio saves require a completed latest file experiment and a
+user-selected document destination. A completed request is not proof of inaudible
+generation or complete/correct GenAI speech; those require device comparison.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider

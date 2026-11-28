@@ -47,10 +47,10 @@ when persistent preferences are added.
 | --- | --- |
 | All eight documented voices available/auditioned | Pending device |
 | Selected GenAI voice preview | Device owner confirmed on S25 Ultra after selecting Google engine |
-| Chunks contain full utterance | Unknown |
-| Container / encoding / byte order | Unknown |
-| Channel count / sample rate | Unknown |
-| Generation speed vs playback | Unknown |
+| Chunks contain full utterance | Successful 59-chunk capture verified; spoken-content comparison pending |
+| Container / encoding / byte order | Android callback audio; signal strongly supports raw signed PCM16 little-endian; format callback unavailable through SDK |
+| Channel count / sample rate | Mono / 24 kHz is a timing-consistent hypothesis; provider confirmation pending |
+| Generation speed vs playback | This short capture shows buffered, roughly real-time delivery under the mono / 24 kHz hypothesis; unpaced generation speed unknown |
 | Supported playback-disable mechanism | None found in public API; unresolved |
 | Screen-off synthesis | Pending device |
 | Airplane-mode synthesis after installation | Device owner confirmed for tested voice, Wi-Fi and mobile data off |
@@ -65,8 +65,8 @@ not identify the selected voice clearly. A subsequent screenshot of 0.1.1
 confirmed `en-us-x-star02` with locale `en-US`, a selected row, SDK-installed
 labels on other visible voices, and the same -9 rejection. The recovery attempt
 therefore did not establish a fix. The subsequent 0.1.2 report supplied device,
-Android, provider-version, and voice-flag evidence summarized below; capture
-audio/events have not yet been supplied.
+Android, provider-version, and voice-flag evidence summarized below. The later
+successful capture is analyzed separately below.
 
 The application only invoked synthesis after `checkStatus(voice)` returned
 AVAILABLE. Android defines -9 as `ERROR_NOT_INSTALLED_YET` (unfinished voice-data
@@ -258,6 +258,147 @@ wrapping, and cover missing source, invalid destination, hashing/encoding
 cancellation, same-length source mutation, partial-file cleanup, and prior-export
 preservation. The real Android document picker, rotation while it is open, browser
 attachment acceptance, and device audio decoding still need device-side confirmation.
+
+### First verified device capture — 2026-11-28
+
+The device owner supplied the text bundle from the default 120-character preview
+passage. Recovery from the submitted attachment text verified all of the following
+before inspecting the contents:
+
+- Decoded archive length: 263,719 bytes.
+- Archive SHA-256:
+  `e0cef5a31a048710c29c3b2572e9b2ca24fd7a136fc292926f2c3a1304971605`.
+- Exactly the three expected ZIP entries, each with a valid CRC: `audio.bin`
+  (339,840 bytes), `events.tsv` (1,393 bytes), and `metadata.properties` (322 bytes).
+- Metadata: `en-us-x-star02`, `en-US`, pinned SDK `1.0.0-alpha1`,
+  `outcome=completed`, 59 chunks. Every chunk is 5,760 bytes, their sum matches
+  the audio file and metadata, and event timestamps are monotonic.
+
+This confirms receipt of an intact, nonempty successful capture through the text
+export/upload workflow. The capture does not encode the app version or network
+state, so those cannot be independently established from these files. Picker
+rotation/recreation remains untested. Original capture artifacts remain outside
+Git under `/tmp/opencode/genai-tts-bridge/device-captures/e0cef5a31a04/`.
+
+Collector timing, relative to capture creation:
+
+| Event / interval | Seconds |
+| --- | ---: |
+| Preflight AVAILABLE | 0.000236 |
+| START | 1.170242 |
+| First audio chunk | 1.170295 |
+| Last audio chunk | 7.275740 |
+| DONE | 8.287776 |
+| Capture close / metadata elapsed | 8.290294 |
+| First to last audio chunk | 6.105444 |
+| Last audio chunk to DONE | 1.012037 |
+
+The first six chunks arrive within 0.218 ms; the median inter-chunk interval over
+the whole capture is 125.966 ms. Thus collector arrival includes buffering rather
+than directly measuring model inference. In particular, the last chunk arrives
+about a second before DONE, consistent with Android's documented distinction
+between generated audio and completed playback.
+
+**Audio interpretation:** `file` identifies generic data; `ffprobe` selects its
+extension-driven binary-text demuxer, which is not evidence of an audio container.
+Interpreting the bytes as signed little-endian 16-bit samples gives 169,920 samples,
+range -16,879 to 16,950, RMS 1,710.69, and adjacent-sample correlation 0.926.
+Big-endian 16-bit and 8-bit interpretations have much weaker correlation (0.101
+and 0.003 respectively); float32 little-endian produces about 14.4% nonfinite
+values. These observations strongly support PCM16 little-endian, but do not by
+themselves establish channel count or sample rate.
+
+Under the **unconfirmed mono / 24,000 Hz assumption**, each chunk represents
+120 ms, and total audio duration is 7.080 s. START to DONE is 7.117534 s, only
+37.534 ms longer. This supports that format hypothesis and buffered, roughly
+real-time delivery for this short sample. It does not establish unpaced generation
+speed or behavior for long narration. A private candidate WAV with that assumed
+header was created for comparison, and its payload was verified byte-for-byte
+against `audio.bin`; it is not provider-reported format evidence. No listening or
+transcription comparison has been completed. Local ASR setup failed because the
+shared `/tmp` filesystem exhausted available inodes; the newly created analysis
+environment/cache were removed. Spoken-content completeness remains pending.
+
+**Supported API provenance and next experiment:** inspection of the pinned SDK's
+bytecode shows that `zzr` selects the matching Android voice and calls public
+`TextToSpeech.speak()`. Its `zzl` listener forwards `onAudioAvailable()` bytes
+directly and maps Android `onStart()` / `onDone()` to SDK statuses. It does not
+override `onBeginSynthesis()`, so the SDK drops the public format callback.
+This is static inspection of the existing dependency, not use of private APIs
+in the application.
+
+Android's public [UtteranceProgressListener documentation](https://developer.android.com/reference/android/speech/tts/UtteranceProgressListener)
+states that `onBeginSynthesis()` provides rate/encoding/channels and that
+`onAudioAvailable()` supplies the audio for both speaker and file requests.
+The next bounded feasibility experiment should therefore:
+
+1. Initialize an independently owned Google Android TTS connection and require one
+   exact offline voice/locale match (`en-us-x-star02-local` / `en-US` for this
+   capture); verify selection and fail rather than choose another voice.
+2. Invoke public [TextToSpeech.synthesizeToFile()](https://developer.android.com/reference/android/speech/tts/TextToSpeech)
+   on a private destination after an explicit user action. Record the real
+   `onBeginSynthesis()` format, chunk timings/counts, acceptance/error/stop/DONE,
+   selected voice, and resulting file format. Acceptance alone is not success.
+3. Keep preview and experiment serialized, close/stop on cancellation or activity
+   destruction, and retain failed/partial outcomes without logging input text.
+4. Confirm on the phone that this request produces no speaker playback. Compare
+   the saved speech with the complete known passage and the GenAI preview; repeat
+   offline and with a longer passage only after the focused experiment succeeds.
+
+At the time of this capture analysis, the experiment had not been implemented
+or verified. The SDK wrapper itself has
+no identified public playback toggle, and this capture does not resolve the
+synthesis-only gate. Keep the TTS adapter deferred until the public alternative
+is demonstrated with the intended voice.
+
+### Public Android file-synthesis experiment — 0.1.6
+
+**Test file synthesis** now runs the bounded alternative described above. It
+uses public `TextToSpeech` on an independently owned Google connection, verifies
+one exact offline voice/locale selection, and calls `synthesizeToFile()` with a
+unique utterance ID and private destination. It does not call `speak()`, mute,
+reroute audio, or play the result. A stale not-installed flag is recorded rather
+than treated as proof of failure; the actual request determines the result.
+
+Callbacks are filtered by utterance ID and passed through a bounded channel to
+the serialized capture writer. Format metadata comes from `onBeginSynthesis()`;
+supported PCM8/PCM16/float encoding, rate, channels, and frame alignment are
+validated. Mid-request format changes are rejected. Synchronous acceptance alone,
+missing format/DONE, empty callback audio, and an empty provider file cannot be
+completed outcomes. The two-minute coroutine deadline, Stop, and activity
+destruction stop/close the owned connection. Errors and cancellation retain
+partial evidence. Blocking platform calls may finish after cooperative deadlines.
+
+File-experiment metadata adds `source=android_synthesize_to_file`, exact
+`platform_voice`, and `synthesis_file_bytes`. `audio.bin` remains the unmodified
+callback data. The extra fixed `synthesis.wav` is the actual Android-produced
+file and is included in text/ZIP exports when present; its length must match
+metadata. Other files are excluded. **Save synthesized audio (.wav)** snapshots
+the latest completed file experiment and uses a separate Android document picker;
+it neither auto-plays the audio nor selects an older success after a newer preview
+or failed capture. Both save flows retain only scoped cache filenames across
+picker recreation and report destination-write failures without claiming success.
+
+Hardware status remains **pending**. Android can fall back when binding an engine,
+and a selected name is not acoustic identity verification. Follow the README's
+0.1.6 steps: observe whether any speech plays during the request, export its text
+bundle, then separately open the saved WAV to compare the entire default passage
+and GenAI voice. Keep volume audible during the no-playback observation. Do not
+run another preview before exporting, because export selects the latest capture.
+Then repeat offline/longer/cancellation checks if the focused test succeeds.
+
+Local 0.1.6 verification: focused experiment/capture/archive tests pass; all
+64 JVM tests pass; assembleDebug and lintDebug pass. The final APK metadata
+reports version 0.1.6 / code 7, application ID `org.genaitts.bridge`, and min SDK
+26. Tests cover exact/missing/ambiguous/network/wrong-locale selection, stale
+missing-data flags, selection/initialization rejection, error -9, missing/changing/
+unsupported formats, frame alignment, incomplete output, provider Stop, deadline,
+caller cancellation, provider/cleanup exceptions, actual reported stereo/float
+format, and scoped provider-file export/snapshot cancellation. Lint has no errors;
+remaining warnings concern dependency updates, backup rules, and a stream-close
+warning on the document writer, whose output stream is enclosed in Kotlin `use`.
+No Android device is connected; provider callbacks, no-playback behavior, acoustic
+identity/completeness, and the new audio document-picker flow remain unverified.
 
 ## Device protocol
 

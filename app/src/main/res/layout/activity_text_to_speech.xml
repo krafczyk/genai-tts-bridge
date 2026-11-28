@@ -48,17 +48,32 @@
         android:textStyle="bold" />
 
     <!-- Buttons at the bottom -->
-    <Button
-        android:id="@+id/submit_button"
+    <LinearLayout
+        android:id="@+id/synthesis_controls"
+        style="?android:attr/buttonBarStyle"
         android:layout_alignParentBottom="true"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
-        android:padding="8dp"
-        android:text="@string/button_submit" />
+        android:orientation="horizontal">
+        <Button
+            android:id="@+id/submit_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/button_submit" />
+        <Button
+            android:id="@+id/file_synthesis_button"
+            style="?android:attr/buttonBarButtonStyle"
+            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/button_file_synthesis" />
+    </LinearLayout>
 
     <Button
         android:id="@+id/query_voices_button"
-        android:layout_above="@+id/submit_button"
+        android:layout_above="@id/synthesis_controls"
         android:layout_height="wrap_content"
         android:layout_width="match_parent"
         android:padding="8dp"
