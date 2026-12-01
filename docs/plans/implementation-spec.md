@@ -143,6 +143,14 @@ All callback calls must remain on the original synthesis thread. Do not return
 before synthesis terminates. Track an active cancellation job, handle callback
 rejections, stop/error/completion correctly, and support `synthesizeToFile()`.
 
+Version 0.2.1 separates bounded IO provider production from the synchronous output
+consumer. Its timeout budgets cumulative catalog/provider wait, excluding Android
+output callbacks that can legitimately block at playback pace. It also adds a
+bounded process-memory, explicitly copied reader trace with no text/audio/IDs or
+free-form errors, distinguishing provider errors, catalog failure, timeouts and
+output rejection. A reported equation omission is already present in direct
+provider output; no content rewrite/chunking workaround is implemented yet.
+
 ### Settings and auditioning
 
 Retain locale selection, voice discovery, downloads, and preview. Add model status,
@@ -171,7 +179,7 @@ Show dynamically discovered voices rather than hard-coding names or gender/pitch
 
 ### Sprint 2 — TTS integration
 
-- [x] Register Android TTS service (0.2.0; device selection test pending).
+- [x] Register Android TTS service (0.2.0; owner confirmed basic rendering through @Voice).
 - [x] Implement synchronous synthesis adapter (thread/frame/buffer/terminal contracts unit-tested).
 - [x] Implement service cancellation and error handling (concurrent Stop/recovery unit-tested).
 - [x] Expose discovered offline US voices through Android with provider installation flags (device test pending).
@@ -179,7 +187,7 @@ Show dynamically discovered voices rather than hard-coding names or gender/pitch
 ### Sprint 3 — reader integration
 
 - [ ] Test Android TTS preview.
-- [ ] Test @Voice Aloud Reader.
+- [x] Test @Voice Aloud Reader (owner-confirmed basic text rendering in 0.2.0; extended use/edge cases pending).
 - [ ] Test `synthesizeToFile()`.
 - [ ] Test screen-off and offline reading.
 - [ ] Test 30 minutes of continuous narration.

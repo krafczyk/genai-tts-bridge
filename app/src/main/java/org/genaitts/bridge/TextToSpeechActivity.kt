@@ -178,7 +178,7 @@ class TextToSpeechActivity : ComponentActivity() {
     submitButton.setOnClickListener { speakText() }
     fileSynthesisButton.setOnClickListener { synthesizeFile() }
     defaultVoiceButton.setOnClickListener { launchOperation { saveDefaultVoice() } }
-    diagnosticsButton.setOnClickListener { launchOperation { copyDiagnostics() } }
+    diagnosticsButton.setOnClickListener { showDiagnosticsOptions() }
     prepareVoiceButton.setOnClickListener { launchOperation { prepareSelectedVoice() } }
     shareCaptureButton.setOnClickListener { showCaptureExportOptions() }
     stopButton.setOnClickListener {
@@ -507,6 +507,22 @@ class TextToSpeechActivity : ComponentActivity() {
     FeatureStatus.DOWNLOADING -> R.string.model_downloading
     else -> R.string.model_unavailable
   })
+
+  private fun showDiagnosticsOptions() {
+    android.app.AlertDialog.Builder(this)
+      .setTitle(R.string.diagnostics_options_title)
+      .setItems(arrayOf(getString(R.string.option_reader_diagnostics), getString(R.string.option_provider_diagnostics))) { _, choice ->
+        launchOperation { if (choice == 0) copyReaderDiagnostics() else copyDiagnostics() }
+      }.show()
+  }
+
+  private fun copyReaderDiagnostics() {
+    val report = ReaderDiagnostics.store.render(packageVersion(packageName))
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(
+      ClipData.newPlainText(getString(R.string.reader_diagnostics_clipboard_label), report)
+    )
+    statusText.setText(R.string.text_reader_diagnostics_copied)
+  }
 
   private suspend fun copyDiagnostics() {
     statusText.setText(R.string.text_collecting_diagnostics)

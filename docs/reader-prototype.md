@@ -1,9 +1,14 @@
-# Android / @Voice prototype — 0.2.0
+# Android / @Voice prototype — 0.2.x
 
 Version 0.2.0 (code 10) registers **GenAI TTS Bridge** as a standard Android TTS
-engine. It is ready for its first device/reader compatibility test; no successful
-Android TTS preview, @Voice session, or long-running service narration is claimed
-from the earlier activity-only feasibility results.
+engine. After installing it, the owner confirmed successful basic text rendering
+through @Voice. This is the first reader integration pass, distinct from the
+earlier activity-only feasibility results. Android's own preview, detailed
+Stop/rate/queue behavior, and long-running service narration remain to be reported.
+Version 0.2.1 (code 11) adds playback-safe provider-wait budgeting and a bounded
+text-free reader trace for an observed `ERROR_SERVICE` failure. This addresses a
+separately identified timeout defect; the cause of the reported error still needs
+its own trace, and the equation model/provider omission is not fixed.
 
 ## Scope
 
@@ -27,15 +32,21 @@ from the earlier activity-only feasibility results.
   its client default pinned to Google and non-Google direct binds refused. Connection
   setup per request adds some overhead; no persistent service model client is kept
   in this prototype. Closing settings cannot close the reader's connection.
+- Provider events are delivered through a bounded eight-event IO producer while
+  Android callbacks remain on the original synthesis thread. The two-minute
+  cumulative catalog/provider-wait budget excludes blocking Android start/audio/
+  done calls: audioAvailable can legitimately wait for playback buffers to drain.
+  Provider cleanup and blocking platform calls remain cooperative; this is not a
+  hard overall playback deadline or a guarantee that every binder call is interruptible.
 
 Models must already be installed using the app's existing voice/model tools.
 The service never invokes ML Kit downloads automatically. Google's public
 `setVoice()` may initiate its documented additional-data loading; provider failures
 remain errors. Missing-data flags can be stale, as recorded in the feasibility guide.
 
-## First phone test
+## Setup and short-reader test
 
-1. Install the 0.2.0 debug APK over the current application.
+1. Install the 0.2.1 debug APK over the current application.
 2. Open the app, query **en-US**, select the installed **star02** voice, then tap
    **Use selected voice as engine default**. This saves only the default voice/locale;
    the file-test rate selector does not control reader speed.
@@ -57,9 +68,47 @@ remain errors. Missing-data flags can be stale, as recorded in the feasibility g
 First report whether **Android preview** and **@Voice** both work, which voice and
 rate were used, any duplicated/missing speech, and whether Stop/recovery works.
 If either fails, report the exact reader-visible error and use the bridge's
-**Copy diagnostics** action. That action contains provider/catalog/version data,
-not book text. **Export capture does not capture reader requests**: its latest
+**Copy diagnostics → Reader request trace (no provider query)** action immediately,
+before retries/restarting. The separate **Provider / version / voice report** option
+performs the older provider/catalog checks. Both reports omit book text/audio.
+**Export capture does not capture reader requests**: its latest
 file remains a separate explicit preview/file experiment and is not reader evidence.
+
+## Reported equation-narration issue
+
+The owner reported a repeatable mathematical-narration passage with omitted or
+repeated clauses and apparent failure to advance in @Voice, across the voices and
+speeds tried. The owner then reproduced the same missing speech in a directly
+saved provider WAV at star02/1.0×. Its verified capture has complete, matching
+WAV/callback PCM and a normal DONE event, so the omission already exists in the
+Google provider/model output, independently of @Voice playback. Provider text
+normalization versus model generation is not yet distinguished; no workaround is
+verified. The owner confirmed ordinary three-sentence text advances normally with
+the bridge, but the equation run later raises `ERROR_SERVICE` (`-4`) after a delay.
+This is an engine-error investigation, not evidence of a global one-at-a-time reader
+mode. The current popup does not identify which internal failure produced `-4`.
+See the [investigation record](feasibility.md#reported-equation-narration-omission-and-reader-stall--investigating).
+
+## Reproduce the reader error in 0.2.1
+
+1. Install 0.2.1 and use the bridge in @Voice with star02, normal pitch, and 1.0×.
+2. Read ordinary sentences first, then retry the previously supplied equation in
+   the same reader context. Do not change the words or split clauses for this test.
+3. If reading stalls, wait for the popup, note the error and approximate delay,
+   then open the bridge and copy **Reader request trace (no provider query)**.
+   Paste it into the conversation or save a plain `.txt` and transfer it to Downloads.
+4. If it now completes, copy the trace after completion too; a success report helps
+   compare provider DONE/cleanup with accepted Android callback.done. Skipped words
+   can still persist independently because the native provider generated them that way.
+
+The `GENAI_TTS_READER_TRACE_V1` report retains the latest eight requests in the
+shared app process only. It records fixed phase/result labels, counts, lengths,
+voice/rate/pitch metadata, reported PCM format, provider-DONE/flow-end times,
+forwarded byte totals, output-callback time, provider-wait time and final callback
+acceptance. Unknown means an event/value was not observed or is inapplicable.
+Provider bytes can exceed forwarded bytes during prefetch, cancellation or failure.
+No book text, audio, text hashes, reader utterance IDs, arbitrary status strings,
+or exception messages are retained; nothing is auto-uploaded or written to a log.
 
 ## Follow-up integration checks
 

@@ -68,6 +68,15 @@ All Android SynthesisCallback calls must stay on the original synthesis thread; 
 buffer by callback.maxBufferSize and actual PCM frame size. Propagate reader rate
 50..200% without clamping, require normal pitch, and report unsupported requests.
 Reader text/audio must never enter feasibility captures, preferences, or logs.
+Reader request diagnostics may retain only bounded process-memory metadata:
+lengths, canonical voice/settings, fixed phase/result enums, sanitized format,
+counts/timing and numeric error codes. Never retain text/audio, text hashes,
+caller utterance IDs, arbitrary status/voice strings or exception messages. Copy
+the reader trace only on explicit user action; it must not query the provider.
+The reader timeout budgets provider/catalog wait, not wall-clock playback: Android
+audioAvailable may legitimately block at playback pace. Keep provider production
+bounded/off-thread and all Android output callbacks on the original synthesis
+thread. DONE plus normal producer cleanup must precede accepted callback.done.
 Delete transient reader WAVs after every result/cancellation and clean only scoped
 reader-*.wav orphans at service startup. Persist only an explicitly selected US
 default voice/locale. A service build is not proof of Android/@Voice compatibility;

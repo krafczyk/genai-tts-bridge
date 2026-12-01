@@ -6,8 +6,12 @@ GenAI speech synthesis through Android's standard `TextToSpeech` API.
 **Milestone 0 — synthesis feasibility: passed on the tested S25 Ultra.** The
 application discovers voices, downloads models, auditions speech, and captures
 emitted audio and timing data. **Version 0.2.0 adds an experimental US-English
-Android TTS engine for Android/@Voice testing.** Reader compatibility remains
-unverified until the first phone test. Public Android file synthesis produced the
+Android TTS engine for Android/@Voice testing.** The owner confirmed successful
+basic text rendering through @Voice; extended reader behavior is still being evaluated.
+**0.2.1 is a reader-error diagnostic build:** it separates provider wait from
+playback backpressure and adds a text-free recent-request trace. A reported
+equation omission is reproduced in Google's direct output; it is not fixed here.
+Public Android file synthesis produced the
 same audio as the GenAI preview without audible playback on the tested S25 Ultra. All eight voices rendered
 correctly according to the owner; the evidence and next integration work are
 tracked in the [feasibility guide](docs/feasibility.md).
@@ -18,6 +22,10 @@ tracked in the [feasibility guide](docs/feasibility.md).
   voices, exact voice selection, reader-requested speed, synchronous PCM output,
   and Stop/recovery. See the [reader prototype guide](docs/reader-prototype.md).
 - An explicit **Use selected voice as engine default** settings action for en-US.
+- **Copy diagnostics → Reader request trace**: bounded in-memory stages, settings,
+  lengths, byte counts, timing, provider completion and Android callback results;
+  no book text/audio and no provider query. The existing provider report is the
+  other menu choice.
 - Google's TTS quickstart, extracted into a standalone Kotlin/Groovy Gradle project.
 - Locale selection, dynamic voice discovery, and model availability/downloads.
 - Exact-voice selection with automatic fallback disabled.
@@ -35,7 +43,7 @@ tracked in the [feasibility guide](docs/feasibility.md).
 - Deterministic capture tests and a GitHub Actions debug build/test/lint workflow.
 
 The original recognition, translation, and earcon demos have been removed.
-Android/@Voice device verification, long-running reader tests, broader locale/pitch
+Further Android/@Voice device verification, long-running reader tests, broader locale/pitch
 support, and release APK publication remain future work. See the
 [implementation spec and checklist](docs/plans/implementation-spec.md).
 
@@ -75,7 +83,7 @@ Android Studio. Gradle caches follow `GRADLE_USER_HOME`; the shell command above
 also relocates the project cache. Debug signing uses Android's local debug key;
 no release signing keys or voice models are included.
 
-## Try the Android / @Voice prototype (0.2.0)
+## Try the Android / @Voice prototype (0.2.1)
 
 Query `en-US`, select an installed voice, and tap **Use selected voice as engine
 default**. Select **GenAI TTS Bridge** in Android TTS settings and try the sample,
@@ -89,6 +97,14 @@ with its client default pinned to Google to prevent fallback into the bridge.
 It never invokes SDK preview playback. Reader text/audio is not logged or captured.
 Temporary provider WAVs are deleted after requests, with
 scoped orphan cleanup at service startup. Android owns playback and queueing.
+
+For a reader error, immediately open **Copy diagnostics → Reader request trace
+(no provider query)** and paste the result into the report. It contains up to
+eight recent requests, including live progress, and disappears when the app
+process exits. Do this before repeated retries or restarting the app. The trace
+distinguishes a provider-reported error from catalog failure, provider-wait timeout,
+and rejected output; a bare Android `ERROR_SERVICE` (`-4`) cannot make that distinction.
+**Export capture** still exports only explicit app experiments, not reader requests.
 
 ## Audition and capture
 

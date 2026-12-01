@@ -41,7 +41,8 @@ class GenAITtsService : TextToSpeechService() {
     preferences = VoicePreferences(this)
     backend = GenAIBackend({ AndroidVoiceCatalogProbe(applicationContext) }, File(noBackupFilesDir, "reader-audio"))
     storageReady = try { backend.clearOrphans(); true } catch (_: Exception) { false }
-    synthesis = ReaderSynthesis(backend, maxInputLength = TextToSpeech.getMaxSpeechInputLength())
+    synthesis = ReaderSynthesis(backend, maxInputLength = TextToSpeech.getMaxSpeechInputLength(),
+      trace = ReaderDiagnostics.store)
     super.onCreate()
     lifetime.launch { catalog() }
   }

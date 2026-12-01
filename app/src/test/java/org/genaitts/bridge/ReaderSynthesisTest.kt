@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -29,8 +30,9 @@ class ReaderSynthesisTest {
   @Test fun streamsEveryByteInBoundedFramesAndKeepsAllCallbacksOnCallingThread() {
     val backend = FakeBackend()
     val sink = Sink(limit = 5)
+    val trace = ReaderTraceStore()
     val thread = Thread.currentThread().id
-    ReaderSynthesis(backend).synthesize(ReaderRequest("private book", ratePercent = 160), sink)
+    ReaderSynthesis(backend, trace = trace).synthesize(ReaderRequest("private book", ratePercent = 160), sink)
     assertEquals(listOf(160 / 100f), backend.rates)
     assertEquals(listOf("en-us-x-star02"), backend.names)
     assertEquals(setOf(thread), sink.threads.toSet())
@@ -41,6 +43,13 @@ class ReaderSynthesisTest {
     assertArrayEquals(pcm, sink.bytes.toByteArray())
     assertTrue(sink.errors.isEmpty())
     assertTrue(backend.cleaned)
+    val report = trace.render("test")
+    assertTrue(report.contains("result=SUCCESS\n"))
+    assertTrue(report.contains("provider_bytes=${pcm.size}\n"))
+    assertTrue(report.contains("forwarded_bytes=${pcm.size}\n"))
+    assertTrue(report.contains("callback_done_accepted=true\n"))
+    assertTrue(report.contains("provider_flow_failed=false\n"))
+    assertFalse(report.contains("private book"))
   }
 
   @Test fun stereoFramesRemainAlignedEvenWhenBufferLimitIsNot() {
@@ -166,7 +175,8 @@ class ReaderSynthesisTest {
   @Test fun concurrentStopInterruptsOnlyActiveRequestAndAllowsRecovery() {
     val entered = CountDownLatch(1)
     val backend = FakeBackend(waitForever = true, entered = entered)
-    val adapter = ReaderSynthesis(backend)
+    val trace = ReaderTraceStore()
+    val adapter = ReaderSynthesis(backend, trace = trace)
     val first = Sink()
     val thrown = AtomicReference<Throwable?>()
     val thread = Thread { try { adapter.synthesize(ReaderRequest("test"), first) } catch (t: Throwable) { thrown.set(t) } }
@@ -187,6 +197,10 @@ class ReaderSynthesisTest {
       val recovery = Sink()
       adapter.synthesize(ReaderRequest("retry"), recovery)
       assertEquals("done", recovery.calls.last())
+      val report = trace.render("test")
+      assertTrue(report.contains("result=CONCURRENT_REQUEST\n"))
+      assertTrue(report.contains("result=STOPPED\n"))
+      assertTrue(report.contains("result=SUCCESS\n"))
     } finally {
       adapter.close()
       thread.join(5_000)
@@ -195,12 +209,102 @@ class ReaderSynthesisTest {
 
   @Test fun closeRejectsFutureRequestsWithoutProviderWork() {
     val backend = FakeBackend()
-    val adapter = ReaderSynthesis(backend)
+    val trace = ReaderTraceStore()
+    val adapter = ReaderSynthesis(backend, trace = trace)
     adapter.close()
     val sink = Sink()
     adapter.synthesize(ReaderRequest("test"), sink)
     assertEquals(listOf(TextToSpeech.ERROR_SERVICE), sink.errors)
     assertTrue(backend.rates.isEmpty())
+    assertTrue(trace.render("test").contains("result=SERVICE_CLOSED\n"))
+  }
+
+  @Test fun blockingPlaybackLongerThanProviderBudgetStillCompletesOnOriginalThread() {
+    val backend = object : ReaderBackend {
+      override suspend fun voices() = listOf(BridgeVoice("en-us-x-star02"))
+      override fun synthesize(text: String, voice: String, rate: Float): Flow<FileSynthesisEvent> = flow {
+        emit(FileSynthesisEvent.Format(format))
+        emit(FileSynthesisEvent.Audio(byteArrayOf(1, 2)))
+        emit(FileSynthesisEvent.Done)
+        // The real backend suspends for cleanup after DONE, even when audio is already queued.
+        withContext(Dispatchers.IO) { delay(25) }
+      }
+    }
+    val trace = ReaderTraceStore()
+    val sink = Sink(afterAudio = { Thread.sleep(650) })
+    val thread = Thread.currentThread().id
+    ReaderSynthesis(backend, timeoutMillis = 500, trace = trace).synthesize(ReaderRequest("test"), sink)
+    assertEquals("done", sink.calls.last())
+    assertTrue(sink.errors.isEmpty())
+    assertEquals(setOf(thread), sink.threads.toSet())
+    val fields = trace.render("test").lineSequence().filter { it.contains('=') }
+      .associate { it.substringBefore('=') to it.substringAfter('=') }
+    assertEquals("SUCCESS", fields["request.1.result"])
+    assertTrue(fields.getValue("request.1.output_callback_ms").toLong() >= 600)
+    assertTrue(fields.getValue("request.1.provider_wait_ms").toLong() < 500)
+  }
+
+  @Test fun catalogAndProviderTimeoutsAreDistinguishableFromReportedNativeServiceError() {
+    val trace = ReaderTraceStore()
+    val catalog = Sink()
+    ReaderSynthesis(FakeBackend(waitCatalogForever = true), timeoutMillis = 100, trace = trace)
+      .synthesize(ReaderRequest("test"), catalog)
+    val provider = Sink()
+    ReaderSynthesis(FakeBackend(waitForever = true), timeoutMillis = 100, trace = trace)
+      .synthesize(ReaderRequest("test"), provider)
+    val native = Sink()
+    val nativeBackend = object : ReaderBackend {
+      override suspend fun voices() = listOf(BridgeVoice("en-us-x-star02"))
+      override fun synthesize(text: String, voice: String, rate: Float): Flow<FileSynthesisEvent> = flow {
+        emit(FileSynthesisEvent.Error(-4))
+        // A native error can precede the backend's failed-completion check.
+        throw FileSynthesisFailure("incomplete_file_synthesis")
+      }
+    }
+    ReaderSynthesis(nativeBackend, trace = trace).synthesize(ReaderRequest("test"), native)
+    val unavailable = Sink()
+    ReaderSynthesis(FakeBackend(catalogFailure = FileSynthesisFailure("catalog_unavailable")), trace = trace)
+      .synthesize(ReaderRequest("test"), unavailable)
+    for (sink in listOf(catalog, provider, native, unavailable)) {
+      assertEquals(trace.render("test"), listOf(TextToSpeech.ERROR_SERVICE), sink.errors)
+      assertFalse(sink.calls.contains("done"))
+    }
+    val report = trace.render("test")
+    assertTrue(report.contains("request.1.result=CATALOG_TIMEOUT\n"))
+    assertTrue(report.contains("request.2.result=PROVIDER_TIMEOUT\n"))
+    assertTrue(report.contains("request.3.result=PROVIDER_ERROR\n"))
+    assertTrue(report.contains("request.3.provider_error_code=-4\n"))
+    assertTrue(report.contains("request.4.result=CATALOG_UNAVAILABLE\n"))
+  }
+
+  @Test fun traceDoesNotEchoRequestVoiceTextProviderStatusFormatOrExceptionMessages() {
+    val trace = ReaderTraceStore()
+    val text = "Secret reader passage 98765"
+    val badVoice = "Secret requested voice 4567"
+    ReaderSynthesis(FakeBackend(voices = listOf(BridgeVoice(badVoice))), trace = trace)
+      .synthesize(ReaderRequest(text, voiceName = badVoice), Sink())
+    ReaderSynthesis(FakeBackend(events = listOf(
+      FileSynthesisEvent.Status("Secret status 3456"),
+      FileSynthesisEvent.Format(format.copy(encoding = "Secret format 2345")),
+    )), trace = trace).synthesize(ReaderRequest(text), Sink())
+    ReaderSynthesis(FakeBackend(streamFailure = IllegalStateException("Secret exception 1234")), trace = trace)
+      .synthesize(ReaderRequest(text), Sink())
+    val report = trace.render("test")
+    assertFalse(report.contains("Secret"))
+    assertFalse(report.contains("98765"))
+    assertTrue(report.contains("text_length=${text.length}\n"))
+    assertTrue(report.contains("voice=unresolved\n"))
+  }
+
+  @Test fun providerWaitBudgetIsCumulativeRatherThanResetForEachEvent() {
+    val backend = FakeBackend(betweenEventsMillis = 120)
+    val trace = ReaderTraceStore()
+    val sink = Sink()
+    ReaderSynthesis(backend, timeoutMillis = 200, trace = trace).synthesize(ReaderRequest("test"), sink)
+    assertEquals(listOf(TextToSpeech.ERROR_SERVICE), sink.errors)
+    assertFalse(sink.calls.contains("done"))
+    assertTrue(backend.cleaned)
+    assertTrue(trace.render("test").contains("result=PROVIDER_TIMEOUT\n"))
   }
 
   @Test fun stopDuringAudioForwardingPreventsFurtherChunksAndDone() {
@@ -240,11 +344,14 @@ class ReaderSynthesisTest {
     private val failCleanup: Boolean = false,
     var waitForever: Boolean = false,
     private val entered: CountDownLatch? = null,
+    private val waitCatalogForever: Boolean = false,
+    private val betweenEventsMillis: Long = 0,
   ) : ReaderBackend {
     val rates = mutableListOf<Float>()
     val names = mutableListOf<String>()
     var cleaned = false
     override suspend fun voices(): List<BridgeVoice> = withContext(Dispatchers.Default) {
+      if (waitCatalogForever) awaitCancellation()
       catalogFailure?.let { throw it }
       voices
     }
@@ -255,7 +362,7 @@ class ReaderSynthesisTest {
         streamFailure?.let { throw it }
         entered?.countDown()
         if (waitForever) awaitCancellation()
-        events.forEach { emit(it) }
+        events.forEach { if (betweenEventsMillis > 0) delay(betweenEventsMillis); emit(it) }
       } finally {
         cleaned = true
         if (failCleanup) error("private provider content")

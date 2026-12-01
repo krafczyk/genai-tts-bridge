@@ -21,8 +21,10 @@ is unmeasured. See the exit decision for the implementation boundary and remaini
 integration checks.
 
 Version **0.2.0 / code 10** now implements the first US-English Android TTS service
-prototype using that path. Android/@Voice integration is **pending device testing**;
-the activity-only gate pass is not upgraded to a reader compatibility claim. See
+prototype using that path. The owner installed it and **confirmed basic text
+rendering through @Voice**. Extended reader behavior remains under evaluation;
+Android preview and reader Stop/rate/file/background behavior are not separately
+confirmed by that initial report. See
 the [reader prototype protocol](reader-prototype.md).
 
 The unmodified Google sample at commit
@@ -864,8 +866,8 @@ The prototype uses per-operation connections rather than a long-lived provider
 client; startup overhead is accepted for this first ownership-correct integration.
 No wake lock or foreground-service change is used to claim background reliability.
 
-The prior file/audio/device results remain valid for the explicit activity tests.
-Android TTS preview, @Voice selection/playback/rate/Stop, reader file output,
+At prototype publication, the prior file/audio/device results covered the explicit
+activity tests only. Android TTS preview, @Voice selection/playback/rate/Stop, reader file output,
 screen-off/offline queue behavior, audio interruption, and 30-minute narration
 remain unverified. Follow `docs/reader-prototype.md`; exporting an old activity
 capture does not provide evidence for a service request.
@@ -884,6 +886,165 @@ needed by ordinary reader apps. No signature binding permission is added that
 would prevent those clients from connecting. APK inspection confirms 0.2.0 /
 code 10, min/target 26/35, the exported TTS service and settings XML, and all three
 voice-data/sample/install actions. No real Android/@Voice runtime test ran locally.
+
+### First @Voice integration report — 0.2.0
+
+The owner installed the published 0.2.0 APK and confirmed that text could be
+rendered through @Voice, with a longer-use report to follow. This establishes an
+owner-observed basic end-to-end reader integration pass on the existing test phone.
+No new capture, specific voice/rate, Android preview result, or detailed reader
+behavior was supplied, so the result does not close the separate Stop/recovery,
+reader file-output, queue/interruption, screen-off/offline, all-voice/rate, or
+30-minute narration checks. Possible edge cases were mentioned generally; no
+specific defect or reproduction had been reported at that point.
+
+### Reported equation-narration omission and reader stall — investigating
+
+During subsequent @Voice use, the owner supplied a specific equation-narration
+passage and a heard-output comparison. Repeated mathematical clauses were omitted
+or repeated with an audible jump; @Voice also appeared not to advance to the next
+sentence. The owner reported this across all voices and speeds tried. The supplied
+reader text/transcripts are intentionally not copied into the repository or logs.
+Initially, no direct-file reproduction or terminal-event evidence had been supplied.
+
+Source tracing finds no equation parser, replacement rule, or text chunker in the
+bridge: the service takes the incoming CharSequence's plain string, and the backend
+passes that string to public Google `synthesizeToFile()`. This does not establish
+what text @Voice sent, nor guarantee that provider speech includes every word.
+DONE/nonempty PCM remains a protocol-completion check, not semantic verification.
+At that stage, provider/model omission, reader preprocessing/boundaries, and a
+separate completion/error/queue issue were distinguishable hypotheses.
+
+The first hardware comparison needs no new APK: in 0.2.0, select star02/en-US at
+requested 1.0×, paste the exact supplied passage into the bridge's input, and run
+**Test file synthesis**. Preserve punctuation and the trailing comma for the initial
+reproduction. Save its `.txt` bundle and WAV before another request; listen for the
+same omitted sections and report the on-screen terminal result. If it fails, export
+the partial/failure capture as well. This bypasses @Voice and the service's Android
+playback callback adapter while retaining the same exact-voice/rate preparation
+and Google provider call. The comparison can reveal whether skipped words are
+already in the provider file and whether that request actually emitted DONE/error.
+
+Separately report whether the @Voice stall persists indefinitely, eventually
+recovers, or displays an error. Do not infer a service terminal event from an old
+activity capture or assume a model omission explains the queue stall. If direct
+output is complete or the reader-only stall remains unresolved, add targeted
+text-free service terminal/progress diagnostics rather than automatically saving
+book text/audio or prematurely changing narration text/chunking.
+
+The owner subsequently reproduced the same missing speech in the app's directly
+saved WAV, reported a successful save, and supplied `genai-tts-capture (12).txt`.
+The archive was read from Downloads and passed declared length, SHA-256, fixed-entry,
+and all ZIP CRC checks:
+
+- Archive: 2,035,096 bytes; SHA-256
+  `bdd3e5014282fba3c3136747e91fcd15bee550ca74edb40d20fef79fb9529d87`.
+- Entries: `audio.bin` (1,296,000 bytes), `events.tsv` (5,076 bytes),
+  `metadata.properties` (443 bytes), `synthesis.wav` (1,296,044 bytes).
+- Request: 507 characters, exact star02 / en-US, requested rate 1.0×,
+  `source=android_synthesize_to_file`, **`outcome=completed`**.
+- Actual callback/WAV format: 24 kHz mono PCM16 little-endian; 648,000 samples,
+  exactly **27.000 seconds**. All 225 chunks are 5,760 bytes, frame-aligned, and
+  their totals match metadata and the raw file. The valid RIFF/WAV data chunk is
+  byte-for-byte identical to callback PCM, SHA-256
+  `f1d9c16fd47f86d50e300df14c45fea41734fdcf67ec3953470867205472946b`.
+  Independent `ffprobe` inspection agrees on duration/format/size.
+- Request accepted at 0.120194 s, first audio at 0.506644 s, last audio at
+  1.697092 s, **DONE at 1.698452 s**, close at 1.699710 s. Events are monotonic
+  with no recorded error, Stop, or timeout. All three format observations agree.
+
+**Omission result:** reproduced in the provider-written file, bypassing @Voice and
+the service playback adapter, while Google reported normal completion. This rules
+out @Voice or bridge playback forwarding as the sole origin of the reported
+omission. It localizes the fault to the Google synthesis/provider/model path for
+this input; it does not distinguish provider text normalization from model
+generation. Spoken-content evidence is the owner's direct WAV listening report,
+not an independent transcription. No bridge parsing/byte-loss fix is justified by
+this capture. The private evidence remains outside Git under
+`/tmp/opencode/genai-tts-bridge/device-captures/bdd3e5014282/`.
+
+**Reader progression remains separate:** the owner says @Voice stays stopped until
+manual phrase navigation, then stops again after the next phrase, and suspects an
+accidental one-at-a-time mode. The direct request's successful DONE is not evidence
+that a reader request delivered its own terminal callback. Next, use ordinary
+three-sentence text and the main Play control, comparing the bridge with standard
+Google TTS under the same reader settings if needed. Pausing with both engines
+would support reader state/settings; bridge-only pausing calls for service terminal
+diagnostics. No particular @Voice option name or setting change was assumed.
+
+### Reader ERROR_SERVICE follow-up and diagnostic build — 0.2.1
+
+The owner opened a plain three-sentence text file in @Voice and confirmed that
+all sentences advanced normally with the bridge. Retrying the equation in the
+reader eventually produced `UtteranceProgressListener.onError`, Android error
+**`-4` / `ERROR_SERVICE`**, for this bridge and en_US. The estimated wait was
+roughly 30–60 seconds; no request-start timing was supplied. This establishes a
+reader engine error, rather than a general one-at-a-time playback mode. It does
+not identify whether the failing request was the equation itself or a later
+queued request. The caller's opaque utterance identifier is not copied here.
+
+In 0.2.0, error -4 could come from an unavailable/slow catalog, the adapter's
+deadline, a concurrent/closed request, or a native provider-reported -4. The
+direct-file equation capture's normal DONE does not distinguish these reader
+paths. The reported episode's cause remains **unproven pending reader trace**.
+
+Review identified a separate reachable deadline defect: the adapter's two-minute
+wall-clock timeout covered Android output callbacks as well as provider work.
+Android intentionally blocks audioAvailable when queued audio exceeds its playback
+buffer budget; see AOSP
+[SynthesisPlaybackQueueItem.put](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/core/java/android/speech/tts/SynthesisPlaybackQueueItem.java).
+A valid long utterance can therefore consume the deadline at playback pace and
+fail despite fast, complete provider generation. That defect is independently
+actionable; neither the owner's timing estimate nor the short direct-file capture
+proves it caused this particular equation failure.
+
+Version 0.2.1 / code 11 uses a bounded eight-event IO producer and keeps all output
+callbacks on the original synthesis thread. A cumulative two-minute budget covers
+catalog/provider-channel/cleanup waits only; Android start/audio/done call time is
+excluded. Producer cleanup and protocol validity still precede successful
+callback.done. Supervisor isolation preserves an observed provider error's identity even
+when producer termination also fails. Stop still cancels owned work, and genuine
+provider failures are not converted into success or skipped narration. Buffering
+remains bounded and can still propagate backpressure; this is not full-file
+pre-generation or a claim that all provider backpressure issues are eliminated.
+
+The service now records up to eight requests in a same-process ReaderTraceStore,
+with fixed reason/stage enums, text lengths, canonical voices, rate/pitch and
+language-support metadata, sanitized reported format, byte/chunk totals, provider
+DONE/producer-end times, Android done acceptance, output-callback time and
+provider-wait time. It never stores reader text/audio, text hashes, caller IDs,
+arbitrary status/voice strings or exception messages; no file/log/network sink
+exists. Late updates for evicted records are ignored. A synchronized snapshot can
+be copied while synthesis is active, without querying or interrupting Google.
+
+**Copy diagnostics** now offers **Reader request trace (no provider query)** and
+the existing **Provider / version / voice report**. The former emits
+`GENAI_TTS_READER_TRACE_V1` only after an explicit clipboard action. It can
+distinguish CATALOG_TIMEOUT, CATALOG_UNAVAILABLE, PROVIDER_TIMEOUT, PROVIDER_ERROR,
+CONCURRENT_REQUEST, SERVICE_CLOSED and output rejection even when Android's final
+code is the same. Provider DONE, producer-flow completion and callback.done
+acceptance are separate fields, not interchangeable success claims.
+
+Phone protocol: retry ordinary text and the original equation with star02/1.0×,
+normal pitch. Immediately after the error (or successful completion), copy the
+reader trace before repeated retries or process restart. No new activity audio
+capture is required for this reader-path question. The known provider omission
+remains reproducible and is **not fixed**; clause-sized synthesis is a future
+workaround experiment, not an implemented text rewrite or automatic fallback.
+
+Local 0.2.1 verification: all 31 focused backend/reader/trace tests and all **100
+JVM tests** across ten suites pass, with no test stdout/stderr. Regression coverage
+includes a 650 ms blocking output call with a 500 ms provider-wait budget and
+asynchronous cleanup after DONE; it still completes on the original calling
+thread. Other coverage distinguishes four -4 sources, preserves an observed
+native error before a later incomplete-stream failure, enforces a cumulative
+wait budget, retains Stop/recovery/frame/buffer/error contracts, checks bounded
+concurrent trace counters and eviction, and rejects request/status/format/exception
+text from diagnostics. Provider failures travel as private typed values so they
+are not left to an uncaught producer-coroutine logger during cancellation races.
+assembleDebug and lintDebug pass with no lint errors and the same eight existing
+warnings. APK metadata confirms 0.2.1 / code 11. The new phone reproduction and
+actual cause of the reported reader error remain pending.
 
 ## Device protocol
 

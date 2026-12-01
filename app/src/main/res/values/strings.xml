@@ -59,6 +59,11 @@
     <string name="text_voice_preparation_failed">Voice data preparation: %1$s. Tap Copy diagnostics or check Google’s voice-data settings.</string>
     <string name="text_sdk_download_noop">ML Kit reports the model installed, so its download call will not reinstall it. Tap Prepare voice data to request the exact Android voice’s additional data.</string>
     <string name="diagnostics_clipboard_label">GenAI TTS Bridge diagnostics</string>
+    <string name="diagnostics_options_title">Copy diagnostics</string>
+    <string name="option_reader_diagnostics">Reader request trace (no provider query)</string>
+    <string name="option_provider_diagnostics">Provider / version / voice report</string>
+    <string name="reader_diagnostics_clipboard_label">GenAI TTS Bridge reader trace</string>
+    <string name="text_reader_diagnostics_copied">Reader trace copied. It contains only settings, lengths, timing, byte counts and result codes for up to eight recent requests in this app process. No book text or audio. Paste it into your report.</string>
     <string name="text_collecting_diagnostics">Reading speech-provider versions and voice catalogs…</string>
     <string name="text_diagnostics_copied">Diagnostics copied. Paste the report into your bug report or conversation. It contains device/version/voice metadata, without preview text or audio.</string>
     <string name="text_idle">Experimental en-US TTS engine available. Query voices, install/select one, and set it as engine default. Choose GenAI TTS Bridge in Android or your reader. Preview/file tests create private captures; reader requests do not.</string>
