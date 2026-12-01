@@ -38,7 +38,6 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.textfield.TextInputEditText
 import com.google.mlkit.genai.common.DownloadStatus
@@ -75,6 +74,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A requested-rate selector applies only to the file experiment; acceptance alone does not prove effect.
  * An explicit settings action persists the prototype service's US-English default voice.
  * Service-owned reader work is independent and is never stopped by this activity's lifecycle.
+ * About opens installed-version metadata and a read-only process-memory reader log viewer.
  */
 class TextToSpeechActivity : ComponentActivity() {
   private lateinit var speechSynthesizer: SpeechSynthesizer
@@ -140,6 +140,9 @@ class TextToSpeechActivity : ComponentActivity() {
     submitButton = findViewById(R.id.submit_button)
     fileSynthesisButton = findViewById(R.id.file_synthesis_button)
     defaultVoiceButton = findViewById(R.id.default_voice_button)
+    findViewById<Button>(R.id.about_button).setOnClickListener {
+      startActivity(Intent(this, AboutActivity::class.java))
+    }
     fileSpeechRateSpinner = findViewById(R.id.file_speech_rate)
     fileSpeechRateSpinner.adapter = ArrayAdapter(
       this, android.R.layout.simple_spinner_item,
@@ -511,8 +514,10 @@ class TextToSpeechActivity : ComponentActivity() {
   private fun showDiagnosticsOptions() {
     android.app.AlertDialog.Builder(this)
       .setTitle(R.string.diagnostics_options_title)
-      .setItems(arrayOf(getString(R.string.option_reader_diagnostics), getString(R.string.option_provider_diagnostics))) { _, choice ->
-        launchOperation { if (choice == 0) copyReaderDiagnostics() else copyDiagnostics() }
+      .setItems(arrayOf(getString(R.string.option_reader_diagnostics), getString(R.string.option_provider_diagnostics),
+        getString(R.string.button_view_reader_log))) { _, choice ->
+        if (choice == 2) startActivity(Intent(this, ReaderLogActivity::class.java))
+        else launchOperation { if (choice == 0) copyReaderDiagnostics() else copyDiagnostics() }
       }.show()
   }
 
@@ -696,13 +701,7 @@ class TextToSpeechActivity : ComponentActivity() {
     }
   }
 
-  private fun packageVersion(name: String): String = try {
-    packageManager.getPackageInfo(name, 0).let {
-      "${it.versionName} (${PackageInfoCompat.getLongVersionCode(it)})"
-    }
-  } catch (_: PackageManager.NameNotFoundException) {
-    "NOT_INSTALLED_OR_NOT_VISIBLE"
-  }
+  private fun packageVersion(name: String): String = installedPackageVersion(this, name)
 
   private fun setBusy(busy: Boolean) {
     val controlsBusy = busy || pendingCaptureExport != null

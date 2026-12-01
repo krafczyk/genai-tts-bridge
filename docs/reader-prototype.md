@@ -9,6 +9,11 @@ Version 0.2.1 (code 11) adds playback-safe provider-wait budgeting and a bounded
 text-free reader trace for an observed `ERROR_SERVICE` failure. This addresses a
 separately identified timeout defect; the cause of the reported error still needs
 its own trace, and the equation model/provider omission is not fixed.
+Version 0.2.2 (code 12) spools complete provider PCM before playback as a controlled
+stall experiment, finalizes pre-start errors, and adds separate About/Reader Log
+activities. The 0.2.1 trace showed successful completion and explicitly stopped
+incomplete requests; the owner reported eventual retry/advancement without a popup.
+That trace did not reproduce the earlier -4 or establish the initiator of Stop.
 
 ## Scope
 
@@ -26,8 +31,11 @@ its own trace, and the equation model/provider omission is not fixed.
 - **Normal pitch only** (100%, usually 1.0× in readers). Non-normal pitch requests
   fail explicitly. No word-level range/highlight callbacks or SSML support is added.
 - Android handles audio playback, queueing, focus, and the reader's file destination.
-  The engine itself only synthesizes to a private transient file and streams its
-  real PCM callbacks, synchronously and in bounded frame-aligned pieces.
+  The engine synthesizes to a private transient provider WAV while spooling real
+  callback PCM into a second private file capped at 64 MiB. DONE and normal provider
+  cleanup must finish before Android start/audio callbacks. Exact PCM is then replayed
+  synchronously in bounded frame-aligned pieces. Failed generation plays no prefix;
+  cap/storage failures are errors, never truncated successful audio.
 - Each provider operation owns an independent Google-targeted connection, with
   its client default pinned to Google and non-Google direct binds refused. Connection
   setup per request adds some overhead; no persistent service model client is kept
@@ -38,6 +46,9 @@ its own trace, and the equation model/provider omission is not fixed.
   done calls: audioAvailable can legitimately wait for playback buffers to drain.
   Provider cleanup and blocking platform calls remain cooperative; this is not a
   hard overall playback deadline or a guarantee that every binder call is interruptible.
+- Complete generation before playback adds first-sound latency and temporary disk
+  usage. It removes playback backpressure from generation, but whether that improves
+  the observed intermittent completion stall remains unverified on the phone.
 
 Models must already be installed using the app's existing voice/model tools.
 The service never invokes ML Kit downloads automatically. Google's public
@@ -46,7 +57,9 @@ remain errors. Missing-data flags can be stale, as recorded in the feasibility g
 
 ## Setup and short-reader test
 
-1. Install the 0.2.1 debug APK over the current application.
+1. Install the 0.2.2 main-branch debug APK. Old 0.2.0/0.2.1 builds used different
+   signing keys and require a one-time uninstall; export needed captures first.
+   See [signing and updates](test-signing.md). Open **About** to confirm 0.2.2 / code 12.
 2. Open the app, query **en-US**, select the installed **star02** voice, then tap
    **Use selected voice as engine default**. This saves only the default voice/locale;
    the file-test rate selector does not control reader speed.
@@ -68,9 +81,12 @@ remain errors. Missing-data flags can be stale, as recorded in the feasibility g
 First report whether **Android preview** and **@Voice** both work, which voice and
 rate were used, any duplicated/missing speech, and whether Stop/recovery works.
 If either fails, report the exact reader-visible error and use the bridge's
-**Copy diagnostics → Reader request trace (no provider query)** action immediately,
+**About → View reader log → Copy log** action immediately,
 before retries/restarting. The separate **Provider / version / voice report** option
-performs the older provider/catalog checks. Both reports omit book text/audio.
+performs the older provider/catalog checks. **Copy diagnostics** also retains direct
+reader-trace copying and a **View reader log** shortcut. About and Reader Log are
+separate activities; the log has selectable entries and manual Refresh/Copy, and
+refreshes on return. Viewing/copying it does not contact Google. Both reports omit book text/audio.
 **Export capture does not capture reader requests**: its latest
 file remains a separate explicit preview/file experiment and is not reader evidence.
 
@@ -89,22 +105,32 @@ This is an engine-error investigation, not evidence of a global one-at-a-time re
 mode. The current popup does not identify which internal failure produced `-4`.
 See the [investigation record](feasibility.md#reported-equation-narration-omission-and-reader-stall--investigating).
 
-## Reproduce the reader error in 0.2.1
+## Compare reader completion in 0.2.2
 
-1. Install 0.2.1 and use the bridge in @Voice with star02, normal pitch, and 1.0×.
+1. Confirm 0.2.2 in About and use the bridge in @Voice with star02, normal pitch,
+   and a known rate. The supplied 0.2.1 trace recorded 126%; use the same displayed
+   reader setting for the first comparison and record it.
 2. Read ordinary sentences first, then retry the previously supplied equation in
    the same reader context. Do not change the words or split clauses for this test.
-3. If reading stalls, wait for the popup, note the error and approximate delay,
-   then open the bridge and copy **Reader request trace (no provider query)**.
+3. If reading stalls, note whether any sound began, any error/approximate delay,
+   and any manual Stop/navigation. Open **About → View reader log**, Refresh and Copy.
+   An active snapshot is useful; take another after a popup or recovery if one occurs.
    Paste it into the conversation or save a plain `.txt` and transfer it to Downloads.
 4. If it now completes, copy the trace after completion too; a success report helps
    compare provider DONE/cleanup with accepted Android callback.done. Skipped words
-   can still persist independently because the native provider generated them that way.
+    can still persist independently because the native provider generated them that way.
+5. For successful requests, `provider_done_ms` and `provider_closed_ms` should precede
+   `output_start_ms`, with `provider_flow_failed=false`, equal provider/buffered/
+   forwarded bytes and `callback_done_accepted=true`. Output start records the
+   attempted callback, not its acceptance. Stopped/failed generation should have
+   no output start and zero forwarded bytes. Test Stop during generation and playback,
+   then retry ordinary text to check recovery.
 
 The `GENAI_TTS_READER_TRACE_V1` report retains the latest eight requests in the
 shared app process only. It records fixed phase/result labels, counts, lengths,
 voice/rate/pitch metadata, reported PCM format, provider-DONE/flow-end times,
-forwarded byte totals, output-callback time, provider-wait time and final callback
+buffered/forwarded byte totals, attempted output-start time, output-callback time,
+provider-wait time and final callback
 acceptance. Unknown means an event/value was not observed or is inapplicable.
 Provider bytes can exceed forwarded bytes during prefetch, cancellation or failure.
 No book text, audio, text hashes, reader utterance IDs, arbitrary status strings,
@@ -120,7 +146,8 @@ background reader's long-run/deep-sleep behavior. No extra wake lock or foregrou
 service is introduced just to force a pass.
 
 Reader requests are not saved as diagnostic captures or logged. The provider's
-temporary `no_backup/reader-audio/reader-*.wav` is deleted on normal/error/cancelled
-completion; process death may leave a partial file, removed on next service
-startup. Backups are disabled. Explicit activity-generated captures remain separate
+temporary `no_backup/reader-audio/reader-*.wav` and `reader-buffer-*.pcm` are deleted
+on normal/error/cancelled completion; process death may leave partial files, removed
+by scoped cleanup on next service startup. The log view does not save a diagnostic
+snapshot in Android view state. Backups are disabled. Explicit activity-generated captures remain separate
 and follow the existing export/removal instructions.

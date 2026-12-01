@@ -48,6 +48,16 @@
                 android:resource="@xml/capture_file_paths" />
         </provider>
         <activity
+            android:name=".ReaderLogActivity"
+            android:exported="false"
+            android:label="@string/title_reader_log"
+            android:parentActivityName=".AboutActivity" />
+        <activity
+            android:name=".AboutActivity"
+            android:exported="false"
+            android:label="@string/title_about"
+            android:parentActivityName=".TextToSpeechActivity" />
+        <activity
             android:name=".TtsDataActivity"
             android:exported="true">
             <intent-filter>

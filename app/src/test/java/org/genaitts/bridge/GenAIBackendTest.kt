@@ -126,10 +126,14 @@ class GenAIBackendTest {
       assertEquals("incomplete_file_synthesis", error.result)
     }
     File(folder, "reader-old.wav").writeBytes(byteArrayOf(1))
+    File(folder, "reader-buffer-old.pcm").writeBytes(byteArrayOf(1))
     val other = File(folder, "other.wav").apply { writeBytes(byteArrayOf(1)) }
+    val otherPcm = File(folder, "other.pcm").apply { writeBytes(byteArrayOf(1)) }
     backend.clearOrphans()
     assertFalse(File(folder, "reader-old.wav").exists())
+    assertFalse(File(folder, "reader-buffer-old.pcm").exists())
     assertTrue(other.exists())
+    assertTrue(otherPcm.exists())
   }
 
   @Test fun unavailableStorageClosesProviderWithoutQueuing() = runBlocking {

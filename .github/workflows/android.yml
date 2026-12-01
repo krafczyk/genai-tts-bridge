@@ -25,10 +25,51 @@ jobs:
       - run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - name: Build, test, and lint
-        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+        run: ./gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+      - name: Sign main APK with the persistent private test key
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TEST_KEYSTORE_BASE64: ${{ secrets.GENAI_TTS_DEBUG_KEYSTORE_BASE64 }}
+          TEST_CERT_SHA256: b4d646ae92a457751d5cb099a34f5da6ab9974c930d0ca22c3ab00319a9fcc97
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/genai-tts-bridge-test.keystore"
+          export KEYSTORE
+          trap 'rm -f "$KEYSTORE"' EXIT
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+          encoded = os.environ.get('TEST_KEYSTORE_BASE64', '')
+          if not encoded:
+              raise SystemExit('Missing persistent test-signing secret; refusing an ephemeral main APK')
+          with Path(os.environ['KEYSTORE']).open('xb') as output:
+              output.write(base64.b64decode(encoded, validate=True))
+          PY
+          unset TEST_KEYSTORE_BASE64
+          APK="$GENAI_TTS_BUILD_ROOT/app/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign \
+            --ks "$KEYSTORE" --ks-key-alias genai-tts-bridge-test \
+            --ks-pass pass:android --key-pass pass:android "$APK"
+          python3 - <<'PY'
+          import os
+          import subprocess
+          result = subprocess.run([
+              os.environ['ANDROID_HOME'] + '/build-tools/34.0.0/apksigner',
+              'verify', '--print-certs',
+              os.environ['GENAI_TTS_BUILD_ROOT'] + '/app/outputs/apk/debug/app-debug.apk',
+          ], check=True, capture_output=True, text=True).stdout
+          actual = [line.split(': ', 1)[1] for line in result.splitlines()
+                    if 'certificate SHA-256 digest:' in line]
+          if actual != [os.environ['TEST_CERT_SHA256']]:
+              raise SystemExit('Unexpected APK signer; refusing incompatible main artifact')
+          print('Verified persistent APK signer SHA-256: ' + actual[0])
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: debug-apk-and-reports
+          name: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'debug-apk-and-reports' || 'ephemeral-debug-apk-and-reports' }}
           path: |
             /tmp/opencode/genai-tts-bridge/build/app/outputs/apk/debug/app-debug.apk
             /tmp/opencode/genai-tts-bridge/build/app/reports/

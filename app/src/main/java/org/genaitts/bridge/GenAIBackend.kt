@@ -137,10 +137,11 @@ internal class GenAIBackend(
     }
   }
 
-  /** Removes only this service's reader-*.wav orphans; call once before requests, never during synthesis. */
+  /** Removes only scoped reader WAV/PCM orphans; call once before requests, never during synthesis. */
   fun clearOrphans() {
     scratchDirectory.listFiles()?.filter {
-      it.isFile && it.name.startsWith("reader-") && it.name.endsWith(".wav")
+      it.isFile && ((it.name.startsWith("reader-") && it.name.endsWith(".wav")) ||
+        (it.name.startsWith("reader-buffer-") && it.name.endsWith(".pcm")))
     }?.forEach { if (!it.delete()) throw IOException("Temporary audio cleanup failed") }
   }
 }

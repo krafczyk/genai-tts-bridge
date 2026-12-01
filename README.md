@@ -8,8 +8,10 @@ application discovers voices, downloads models, auditions speech, and captures
 emitted audio and timing data. **Version 0.2.0 adds an experimental US-English
 Android TTS engine for Android/@Voice testing.** The owner confirmed successful
 basic text rendering through @Voice; extended reader behavior is still being evaluated.
-**0.2.1 is a reader-error diagnostic build:** it separates provider wait from
-playback backpressure and adds a text-free recent-request trace. A reported
+**0.2.2 buffers complete provider generation before reader playback**, adds separate
+About and Reader Log screens, and introduces persistent test signing for main-branch
+APK updates. This is an experiment for intermittent reader completion stalls;
+hardware confirmation is pending. A reported
 equation omission is reproduced in Google's direct output; it is not fixed here.
 Public Android file synthesis produced the
 same audio as the GenAI preview without audible playback on the tested S25 Ultra. All eight voices rendered
@@ -22,10 +24,12 @@ tracked in the [feasibility guide](docs/feasibility.md).
   voices, exact voice selection, reader-requested speed, synchronous PCM output,
   and Stop/recovery. See the [reader prototype guide](docs/reader-prototype.md).
 - An explicit **Use selected voice as engine default** settings action for en-US.
+- **About** shows installed version/build and provider/device metadata. Its
+  **View reader log** button opens a separate selectable log screen with Refresh/Copy.
 - **Copy diagnostics → Reader request trace**: bounded in-memory stages, settings,
   lengths, byte counts, timing, provider completion and Android callback results;
-  no book text/audio and no provider query. The existing provider report is the
-  other menu choice.
+  no book text/audio and no provider query. The menu also opens the Reader Log
+  screen or runs the existing provider report.
 - Google's TTS quickstart, extracted into a standalone Kotlin/Groovy Gradle project.
 - Locale selection, dynamic voice discovery, and model availability/downloads.
 - Exact-voice selection with automatic fallback disabled.
@@ -80,10 +84,14 @@ adb install -r /tmp/opencode/genai-tts-bridge/build/app/outputs/apk/debug/app-de
 Build outputs default to `/tmp/opencode/genai-tts-bridge/build`; set
 `GENAI_TTS_BUILD_ROOT` to an absolute path to override it, including when using
 Android Studio. Gradle caches follow `GRADLE_USER_HOME`; the shell command above
-also relocates the project cache. Debug signing uses Android's local debug key;
-no release signing keys or voice models are included.
+also relocates the project cache. Maintainer builds use the ignored dedicated test
+key at `.signing/test.keystore`, or `GENAI_TTS_DEBUG_KEYSTORE` pointing to that same
+key. Other clones use Android's ordinary local debug key and are not update-compatible
+with published APKs. No signing keys or voice models are included in Git.
+See [test signing and APK updates](docs/test-signing.md) for CI signing, certificate
+verification, private-key backup and the one-time migration from older test APKs.
 
-## Try the Android / @Voice prototype (0.2.1)
+## Try the Android / @Voice prototype (0.2.2)
 
 Query `en-US`, select an installed voice, and tap **Use selected voice as engine
 default**. Select **GenAI TTS Bridge** in Android TTS settings and try the sample,
@@ -95,11 +103,15 @@ and follow-up reader checks. Successful earlier file tests are not a service tes
 Reader synthesis uses real PCM through an independent Google-targeted connection,
 with its client default pinned to Google to prevent fallback into the bridge.
 It never invokes SDK preview playback. Reader text/audio is not logged or captured.
-Temporary provider WAVs are deleted after requests, with
-scoped orphan cleanup at service startup. Android owns playback and queueing.
+Each request spools exact PCM to a capped 64 MiB private temporary file and requires
+provider DONE plus successful provider cleanup before starting Android output. This
+adds generation delay before first sound and transient disk usage; it does not
+repair words omitted by the provider. Temporary WAV/PCM files are deleted after
+requests, with scoped orphan cleanup at service startup. Android owns playback and queueing.
 
-For a reader error, immediately open **Copy diagnostics → Reader request trace
-(no provider query)** and paste the result into the report. It contains up to
+Open **About** to check the installed version/build. For a reader error, immediately
+open **About → View reader log → Copy log** (or **Copy diagnostics → Reader request
+trace (no provider query)**) and paste the result into the report. It contains up to
 eight recent requests, including live progress, and disappears when the app
 process exits. Do this before repeated retries or restarting the app. The trace
 distinguishes a provider-reported error from catalog failure, provider-wait timeout,

@@ -6,6 +6,7 @@ local.properties
 .idea/
 *.jks
 *.keystore
+.signing/
 captures/
 capture-*.zip
 capture-*.txt

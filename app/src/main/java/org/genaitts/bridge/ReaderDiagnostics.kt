@@ -2,7 +2,9 @@
 package org.genaitts.bridge
 
 /** Fixed reader stages; arbitrary request/provider strings cannot become diagnostic event labels. */
-internal enum class ReaderPhase { REQUEST, CATALOG, WAIT_PROVIDER, OUTPUT_START, OUTPUT_AUDIO, OUTPUT_DONE }
+internal enum class ReaderPhase {
+  REQUEST, CATALOG, WAIT_PROVIDER, BUFFER_WRITE, BUFFER_READ, OUTPUT_START, OUTPUT_AUDIO, OUTPUT_DONE,
+}
 
 /** Fixed terminal reasons distinguish Android's otherwise ambiguous error codes without text. */
 internal enum class ReaderResult {
@@ -44,6 +46,8 @@ internal class ReaderTraceStore(
     var providerError: Int? = null,
     var providerStopped: Boolean = false,
     var forwardedBytes: Long = 0,
+    var bufferedBytes: Long = 0,
+    var outputStarted: Long? = null,
     var callbackNanos: Long = 0,
     var providerWaitNanos: Long = 0,
     var callbackDoneAccepted: Boolean? = null,
@@ -66,7 +70,11 @@ internal class ReaderTraceStore(
   /** Updates a live stage and returns its timestamp for measuring time inside output callbacks. */
   @Synchronized fun phase(id: Long, phase: ReaderPhase): Long {
     val now = nanoTime()
-    records.find { it.id == id }?.let { it.phase = phase; it.phaseSince = now }
+    records.find { it.id == id }?.let {
+      it.phase = phase
+      it.phaseSince = now
+      if (phase == ReaderPhase.OUTPUT_START && it.outputStarted == null) it.outputStarted = now
+    }
     return now
   }
 
@@ -111,6 +119,11 @@ internal class ReaderTraceStore(
   /** Accounts only time waiting for catalog/provider work, excluding Android output callbacks. */
   @Synchronized fun waited(id: Long, nanos: Long) {
     records.find { it.id == id }?.let { it.providerWaitNanos += nanos.coerceAtLeast(0) }
+  }
+
+  /** Counts bytes successfully spooled; retains no payload or temporary path. */
+  @Synchronized fun buffered(id: Long, bytes: Int) {
+    records.find { it.id == id }?.let { it.bufferedBytes += bytes }
   }
 
   /** Records Android's actual return value from the final done callback. */
@@ -164,6 +177,8 @@ internal class ReaderTraceStore(
       field("provider_error_code", record.providerError)
       field("provider_stopped", record.providerStopped)
       field("forwarded_bytes", record.forwardedBytes)
+      field("buffered_bytes", record.bufferedBytes)
+      field("output_start_ms", relative(record.outputStarted))
       field("output_callback_ms", record.callbackNanos / 1_000_000)
       field("provider_wait_ms", record.providerWaitNanos / 1_000_000)
       field("callback_done_accepted", record.callbackDoneAccepted)

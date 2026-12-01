@@ -77,8 +77,16 @@ The reader timeout budgets provider/catalog wait, not wall-clock playback: Andro
 audioAvailable may legitimately block at playback pace. Keep provider production
 bounded/off-thread and all Android output callbacks on the original synthesis
 thread. DONE plus normal producer cleanup must precede accepted callback.done.
-Delete transient reader WAVs after every result/cancellation and clean only scoped
-reader-*.wav orphans at service startup. Persist only an explicitly selected US
+Version 0.2.2 drains generation to a private capped 64 MiB PCM spool before any
+Android start/audio callback; provider cleanup must finish before playback starts.
+Replay exact PCM without resampling, keep bounded frame-aligned buffers, and never
+play an incomplete provider prefix. Finalize pre-start failures with error then done
+as required by Android; explicit caller Stop is already framework-owned. A provider
+STOP without a caller Stop is an error, not a silently abandoned reader request.
+Delete transient reader WAVs/PCM after every result/cancellation and clean only scoped
+reader-*.wav and reader-buffer-*.pcm orphans at service startup. The separate About
+and Reader Log activities must not query synthesis or persist diagnostic view state.
+Persist only an explicitly selected US
 default voice/locale. A service build is not proof of Android/@Voice compatibility;
 follow docs/reader-prototype.md and record device results in docs/feasibility.md.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
@@ -96,3 +104,8 @@ cleanup, then `:app:assembleDebug`,
 hardware checks honestly in `docs/feasibility.md`. Do not claim offline or
 screen-off support before device verification. Remote shipping needs an explicit
 user request; this project's initial repository publication is requested.
+Main-branch Actions APKs use the private persistent test key described in
+docs/test-signing.md. Keep .signing/ ignored; never expose key bytes in Git, logs,
+test output or artifacts. Only trusted push-to-main signing may receive the
+repository secret, after Gradle verification; PR/other-branch artifacts are explicitly
+ephemeral. Check the expected public certificate fingerprint before publishing.

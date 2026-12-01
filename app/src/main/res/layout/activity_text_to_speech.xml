@@ -35,6 +35,11 @@
                 android:paddingVertical="20dp"
                 android:textSize="20sp" />
         </com.google.android.material.textfield.TextInputLayout>
+        <Button
+            android:id="@+id/about_button"
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:text="@string/button_about" />
     </LinearLayout>
 
     <TextView

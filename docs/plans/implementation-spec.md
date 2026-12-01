@@ -151,6 +151,15 @@ free-form errors, distinguishing provider errors, catalog failure, timeouts and
 output rejection. A reported equation omission is already present in direct
 provider output; no content rewrite/chunking workaround is implemented yet.
 
+Version 0.2.2 drains generation to an exact private PCM spool (64 MiB cap), waits
+for DONE and normal provider cleanup, then starts and replays Android output on
+the original synthesis thread. This decouples generation from playback backpressure
+at the cost of first-sound latency and transient storage. Failures cannot play a
+partial generation prefix; WAV/PCM cleanup is scoped and checked before successful
+completion. Pre-start errors use Android error/done finalization without dummy
+audio. This is a controlled reader-stall experiment, not a verified device fix or
+solution for semantic provider omissions.
+
 ### Settings and auditioning
 
 Retain locale selection, voice discovery, downloads, and preview. Add model status,
@@ -160,6 +169,11 @@ for voice comparisons. After feasibility, persist default voice and locale using
 The 0.2.0 settings action implements this for US English only; other audition
 locales remain available for experiments but cannot become service defaults.
 Show dynamically discovered voices rather than hard-coding names or gender/pitch.
+Version 0.2.2 adds a separate About activity for installed version/build metadata
+and a separate Reader Log activity for selectable bounded process-memory entries,
+with explicit Refresh/Copy and no provider query or persisted snapshot. Trusted
+main-branch APKs use a persistent private test signer for update continuity;
+see [test signing](../test-signing.md).
 
 ## Implementation checklist
 

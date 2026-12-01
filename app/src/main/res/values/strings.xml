@@ -15,6 +15,19 @@
      Modified for GenAI TTS Bridge: TTS-only auditioning and feasibility messages. -->
 <resources>
     <string name="app_name">GenAI TTS Bridge</string>
+    <string name="button_about">About</string>
+    <string name="title_about">About GenAI TTS Bridge</string>
+    <string name="about_versions">App version: %1$s\nPackage: %2$s\nBuild type: %3$s\nAndroid: %4$s (API %5$d)\nDevice: %6$s\nGoogle Speech: %7$s\nML Kit TTS SDK: %8$s</string>
+    <string name="about_debug">Debug</string>
+    <string name="about_release">Release</string>
+    <string name="about_credits">Apache License 2.0. Based on the Google ML Kit sample.\nhttps://github.com/krafczyk/genai-tts-bridge</string>
+    <string name="title_reader_log">Reader diagnostic log</string>
+    <string name="button_view_reader_log">View reader log</string>
+    <string name="reader_log_version">App version: %1$s</string>
+    <string name="reader_log_scope">Latest eight requests in this app process. Refresh to see progress. No book text or audio. Clears when the process exits.</string>
+    <string name="button_refresh_reader_log">Refresh log</string>
+    <string name="button_copy_reader_log">Copy log</string>
+    <string name="text_reader_log_copied">Reader log copied.</string>
     <string name="label_locale">Locale</string>
     <string name="hint_locale">en-US</string>
     <string name="label_input_text">Text</string>

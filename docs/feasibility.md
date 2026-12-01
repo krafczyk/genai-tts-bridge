@@ -1046,6 +1046,84 @@ assembleDebug and lintDebug pass with no lint errors and the same eight existing
 warnings. APK metadata confirms 0.2.1 / code 11. The new phone reproduction and
 actual cause of the reported reader error remain pending.
 
+### Supplied reader trace and generation-before-playback experiment — 0.2.2
+
+The owner supplied a 0.2.1 process-memory trace with ten requests counted and the
+latest eight retained (3–10), all star02, en-US supported, rate 126%, pitch 100%.
+The owner clarified that the equation eventually retried and advanced without an
+error popup. The trace contains three SUCCESS results (3, 5, 6), with accepted
+Android done callbacks. The other retained requests ended STOPPED with an explicit
+service Stop request. No retained request ended ERROR_SERVICE/-4.
+
+Notable metadata (no source text or caller IDs retained here):
+
+| Request | Text length | Result | Provider / forwarded bytes | Elapsed | Evidence |
+| --- | ---: | --- | ---: | ---: | --- |
+| 4 | 507 | STOPPED | 928,108 / 928,108 | 133.131 s | Last WAIT_PROVIDER lasted 114.164 s; no provider DONE/error/STOP before explicit Stop; provider-wait total 114.705 s, output calls 18.402 s |
+| 5 | 507 | SUCCESS | 918,314 / 918,314 | 18.806 s | Provider DONE 17.965 s, flow closed 18.030 s, Android done accepted; output calls 18.222 s |
+| 6 | 89 | SUCCESS | 311,442 / 311,442 | 6.579 s | Provider DONE 5.738 s; Android done accepted |
+| 9 | 507 | STOPPED | 503,814 / 503,814 | 47.048 s | Last WAIT_PROVIDER lasted 36.941 s; no DONE/error; explicit Stop |
+
+Request 3 (32 characters) also succeeded. Requests 7/8/10 stopped during output,
+with more provider bytes than forwarded bytes, consistent with bounded prefetch.
+The 4→5→6 sequence and owner report are consistent with reader cancellation/retry
+and advancement, but length alone cannot establish identical text or prove that
+@Voice rather than user navigation initiated Stop. The original -4 remains
+unexplained. Protocol completion does not repair the separately reproduced omitted
+words in direct provider output.
+
+The eight-event producer in 0.2.1 still propagates playback backpressure. That
+observation motivates, but does not prove the cause of, the next controlled change.
+Version **0.2.2 / code 12** drains exact callback PCM to a private capped 64 MiB
+`reader-buffer-*.pcm` spool. Provider format, nonempty frame-aligned PCM, DONE and
+normal flow/connection cleanup must finish before any Android start/audio callback.
+It then replays unchanged PCM on the original thread, at most min(maxBufferSize,
+8192) bytes rounded down to full frames. This separates generation from playback
+pacing, at the cost of generation delay before first sound and temporary disk use
+for both provider WAV and PCM spool. Incomplete generation is never played as a
+prefix. Storage/cap/length failures remain errors; successful done requires spool
+closure/deletion. Process-death WAV/PCM orphans are scoped to startup cleanup.
+
+Review of Android callback behavior also identified a pre-start error-finalization
+requirement: error(code) records status, while done() dispatches it when there is
+no playback queue item. The service now calls error then done for unfinished failed
+requests, never start/dummy PCM. Explicit caller Stop remains framework-owned; an
+unsolicited provider Stop/cancellation maps to a synthesis error instead of silently
+abandoning the caller. See AOSP
+[PlaybackSynthesisCallback](https://github.com/aosp-mirror/platform_frameworks_base/blob/master/core/java/android/speech/tts/PlaybackSynthesisCallback.java).
+
+The trace adds `buffered_bytes`, `output_start_ms`, BUFFER_WRITE and BUFFER_READ.
+Output start records an attempt, not callback acceptance. Separate nonexported
+**About** and **Reader Log** activities show installed version/build metadata and
+selectable bounded entries with Refresh/Copy, respectively. Neither binds a TTS
+engine; diagnostic view state is not persisted. Phone navigation and runtime
+error delivery remain unverified locally.
+
+The reported update-install problem is independently confirmed: published 0.2.0
+and 0.2.1 APKs have different public signing certificates. The previous fresh-runner
+debug-key workflow explains their incompatibility. Approved persistent private test
+signing is now configured for trusted push-to-main artifacts, with exact fingerprint
+verification and no secret supplied to PR builds; see [signing and migration](test-signing.md).
+A one-time uninstall is required to move from those old certificates. Future
+same-key, increasing-version updates still need the owner's phone confirmation.
+
+Focused verification: **46 tests** across backend, reader, PCM spool, trace and
+Android error-finalization suites pass. Coverage includes exact bounded replay,
+completion/cleanup before playback, no partial playback, cap failure/recovery,
+truncated/appended storage, concurrent Stop, spontaneous provider cancellation,
+error/done delivery before start, and no double terminal callback. All **115 JVM
+tests across twelve suites**, assembleDebug and lintDebug pass; test stdout/stderr
+is empty. After fixing new UI-only lint findings, the final report has zero errors
+and three existing warnings (intentional public TTS service, backup-rule advice,
+and the document-output-stream analysis). APK inspection confirms 0.2.2 / code 12,
+API 26/35, both nonexported activities and the persistent signer. The exact CI
+signing shell block was exercised against the old ephemeral-signed 0.2.1 APK: it
+re-signed successfully with the pinned certificate; missing/malformed secrets and
+a mismatched expected fingerprint failed, deleting temporary keys on each path.
+The remote Actions run has not yet been performed for this version. No phone is connected locally;
+buffering is **not yet a confirmed stall fix**, and no semantic omission workaround
+is implemented. Follow the updated [0.2.2 phone protocol](reader-prototype.md).
+
 ## Device protocol
 
 1. Record phone model, Android/build version, Google Speech Recognition & Synthesis

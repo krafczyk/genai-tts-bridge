@@ -18,11 +18,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
+ * Finalizes failed Android output on the calling synthesis thread, including before start().
+ * Android error() only records status; done() dispatches the error when no playback item exists.
+ * Never calls start or supplies dummy PCM. A caller Stop is already finalized by the framework;
+ * finished callbacks are left alone. Callback exceptions propagate to the caller.
+ */
+internal fun finishReaderError(callback: SynthesisCallback, code: Int) {
+  if (code == TextToSpeech.STOPPED || callback.hasFinished()) return
+  callback.error(code)
+  if (!callback.hasFinished()) callback.done()
+}
+
+/**
  * Experimental US-English Android TTS engine using silent, exact Google GenAI file synthesis.
  * Owns its backend independently of settings. Android owns queueing, output playback/focus, and
- * client file output; this service forwards actual format and frame-aligned PCM synchronously on
- * the synthesis thread. Reader rate 50..200% is forwarded, other rates/non-normal pitch fail.
- * No reader text/audio is logged or retained as a capture; transient provider WAVs are deleted.
+ * client file output; this service first buffers complete generation, then forwards actual format
+ * and frame-aligned PCM synchronously on the synthesis thread. Reader rate 50..200% is forwarded,
+ * other rates/non-normal pitch fail. Errors are finalized even before output start.
+ * No reader text/audio is logged or retained as a capture; transient provider WAVs/PCM are deleted.
  * Voice discovery uses Google's live offline US star catalog, not the system default or SDK preview.
  * Real reader/device compatibility remains subject to hardware verification.
  */
@@ -39,9 +52,11 @@ class GenAITtsService : TextToSpeechService() {
   /** Initializes service-owned resources before accepting Android requests; does not download models. */
   override fun onCreate() {
     preferences = VoicePreferences(this)
-    backend = GenAIBackend({ AndroidVoiceCatalogProbe(applicationContext) }, File(noBackupFilesDir, "reader-audio"))
+    val readerDirectory = File(noBackupFilesDir, "reader-audio")
+    backend = GenAIBackend({ AndroidVoiceCatalogProbe(applicationContext) }, readerDirectory)
     storageReady = try { backend.clearOrphans(); true } catch (_: Exception) { false }
-    synthesis = ReaderSynthesis(backend, maxInputLength = TextToSpeech.getMaxSpeechInputLength(),
+    synthesis = ReaderSynthesis(backend, { FileReaderPcmBuffer(readerDirectory) },
+      maxInputLength = TextToSpeech.getMaxSpeechInputLength(),
       trace = ReaderDiagnostics.store)
     super.onCreate()
     lifetime.launch { catalog() }
@@ -91,7 +106,7 @@ class GenAITtsService : TextToSpeechService() {
   /** Adapts one Android request; every SynthesisCallback call stays on this original synthesis thread. */
   override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback) {
     if (!storageReady) {
-      callback.error(TextToSpeech.ERROR_OUTPUT)
+      finishReaderError(callback, TextToSpeech.ERROR_OUTPUT)
       return
     }
     synthesis.synthesize(
@@ -105,7 +120,7 @@ class GenAITtsService : TextToSpeechService() {
         override fun audio(bytes: ByteArray, offset: Int, length: Int): Boolean =
           callback.audioAvailable(bytes, offset, length) == TextToSpeech.SUCCESS
         override fun done(): Boolean = callback.done() == TextToSpeech.SUCCESS
-        override fun error(code: Int) { callback.error(code) }
+        override fun error(code: Int) { finishReaderError(callback, code) }
       },
     )
   }
