@@ -3,13 +3,13 @@ package org.genaitts.bridge
 
 import android.speech.tts.TextToSpeech
 import java.io.ByteArrayOutputStream
-import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -447,6 +447,158 @@ class ReaderSynthesisTest {
     assertEquals("done", sink.calls.last())
   }
 
+  @Test fun immediateStreamingDrainsProviderAndClosesItEvenWhilePlaybackIsBlocked() {
+    val firstPlayback = CountDownLatch(1)
+    val providerClosed = CountDownLatch(1)
+    val chunk = ByteArray(8_192) { (it % 251).toByte() }
+    val backend = object : ReaderBackend {
+      override suspend fun voices() = listOf(BridgeVoice("en-us-x-star02"))
+      override fun synthesize(text: String, voice: String, rate: Float): Flow<FileSynthesisEvent> = flow {
+        try {
+          emit(FileSynthesisEvent.Format(format))
+          emit(FileSynthesisEvent.Audio(chunk))
+          assertTrue(firstPlayback.await(5, TimeUnit.SECONDS))
+          repeat(100) { emit(FileSynthesisEvent.Audio(chunk)) }
+          emit(FileSynthesisEvent.Done)
+        } finally { providerClosed.countDown() }
+      }
+    }
+    val folder = temporary.newFolder()
+    var first = true
+    val sink = Sink(afterAudio = {
+      if (first) {
+        first = false
+        firstPlayback.countDown()
+        assertTrue("Producer must not depend on Android consuming more audio", providerClosed.await(5, TimeUnit.SECONDS))
+      }
+    })
+    val trace = ReaderTraceStore()
+    adapter(backend, trace = trace, bufferFactory = { FileReaderPcmBuffer(folder) })
+      .synthesize(ReaderRequest("test", startupBufferMillis = 0), sink)
+    assertTrue(sink.errors.isEmpty())
+    assertEquals("done", sink.calls.last())
+    val expected = ByteArrayOutputStream().apply { repeat(101) { write(chunk) } }.toByteArray()
+    assertArrayEquals(expected, sink.bytes.toByteArray())
+    assertTrue(folder.listFiles().orEmpty().isEmpty())
+    assertTrue(trace.render("test").contains("startup_buffer_ms=0\n"))
+  }
+
+  @Test fun startupThresholdIsAudioDurationNotAFixedTimerOrFullGeneration() {
+    for (milliseconds in listOf(250, 1_000, 3_000)) {
+      val belowThreshold = CountDownLatch(1)
+      val allowThreshold = CompletableDeferred<Unit>()
+      val playback = CompletableDeferred<Unit>()
+      val threshold = 24_000 * 2 * milliseconds / 1_000
+      val backend = object : ReaderBackend {
+        override suspend fun voices() = listOf(BridgeVoice("en-us-x-star02"))
+        override fun synthesize(text: String, voice: String, rate: Float): Flow<FileSynthesisEvent> = flow {
+          emit(FileSynthesisEvent.Format(format))
+          emit(FileSynthesisEvent.Audio(ByteArray(threshold - 2)))
+          belowThreshold.countDown()
+          allowThreshold.await()
+          emit(FileSynthesisEvent.Audio(byteArrayOf(1, 2)))
+          playback.await()
+          emit(FileSynthesisEvent.Done)
+        }
+      }
+      val sink = Sink(afterAudio = { playback.complete(Unit) })
+      val engine = adapter(backend)
+      val thrown = AtomicReference<Throwable?>()
+      val worker = Thread {
+        try { engine.synthesize(ReaderRequest("test", startupBufferMillis = milliseconds), sink) }
+        catch (error: Throwable) { thrown.set(error) }
+      }
+      worker.start()
+      try {
+        assertTrue(belowThreshold.await(5, TimeUnit.SECONDS))
+        assertTrue(sink.calls.isEmpty())
+        allowThreshold.complete(Unit)
+        worker.join(5_000)
+        assertFalse(worker.isAlive)
+        assertNull(thrown.get())
+        assertEquals(threshold, sink.bytes.size())
+        assertEquals("done", sink.calls.last())
+      } finally { engine.close(); worker.join(5_000) }
+    }
+  }
+
+  @Test fun shortUtterancesFlushAtCompletionBeforeReachingStartupThreshold() {
+    val sink = Sink()
+    adapter(FakeBackend()).synthesize(ReaderRequest("test", startupBufferMillis = 3_000), sink)
+    assertArrayEquals(pcm, sink.bytes.toByteArray())
+    assertEquals("done", sink.calls.last())
+  }
+
+  @Test fun streamingFailureAfterPlaybackRemainsAnErrorAndDeletesSpool() {
+    val played = CompletableDeferred<Unit>()
+    val backend = object : ReaderBackend {
+      override suspend fun voices() = listOf(BridgeVoice("en-us-x-star02"))
+      override fun synthesize(text: String, voice: String, rate: Float): Flow<FileSynthesisEvent> = flow {
+        emit(FileSynthesisEvent.Format(format))
+        emit(FileSynthesisEvent.Audio(pcm))
+        played.await()
+        emit(FileSynthesisEvent.Error(-4))
+      }
+    }
+    val folder = temporary.newFolder()
+    val sink = Sink(afterAudio = { played.complete(Unit) })
+    adapter(backend, bufferFactory = { FileReaderPcmBuffer(folder) })
+      .synthesize(ReaderRequest("test", startupBufferMillis = 0), sink)
+    assertTrue(sink.bytes.size() > 0)
+    assertEquals(listOf(TextToSpeech.ERROR_SERVICE), sink.errors)
+    assertFalse(sink.calls.contains("done"))
+    assertTrue(folder.listFiles().orEmpty().isEmpty())
+  }
+
+  @Test fun streamingStopCancelsGenerationAndAllowsFollowingRequest() {
+    val backend = FakeBackend(waitAfterEvents = true)
+    val engine = adapter(backend)
+    val sink = Sink(afterAudio = engine::stop)
+    engine.synthesize(ReaderRequest("test", startupBufferMillis = 0), sink)
+    assertEquals(listOf(TextToSpeech.STOPPED), sink.errors)
+    assertTrue(backend.cleaned)
+    assertFalse(sink.calls.contains("done"))
+    backend.waitAfterEvents = false
+    val retry = Sink()
+    engine.synthesize(ReaderRequest("retry", startupBufferMillis = 0), retry)
+    assertEquals("done", retry.calls.last())
+  }
+
+  @Test fun streamingProviderCleanupTimeoutAfterPrefixIsAnErrorWithScopedCleanupAndRecovery() {
+    val backend = FakeBackend(waitAfterEvents = true)
+    val folder = temporary.newFolder()
+    val engine = adapter(backend, timeoutMillis = 500, bufferFactory = { FileReaderPcmBuffer(folder) })
+    val sink = Sink()
+    engine.synthesize(ReaderRequest("test", startupBufferMillis = 0), sink)
+    assertTrue(sink.bytes.size() > 0)
+    assertEquals(listOf(TextToSpeech.ERROR_SERVICE), sink.errors)
+    assertFalse(sink.calls.contains("done"))
+    assertTrue(backend.cleaned)
+    assertTrue(folder.listFiles().orEmpty().isEmpty())
+    backend.waitAfterEvents = false
+    val retry = Sink()
+    engine.synthesize(ReaderRequest("retry", startupBufferMillis = 0), retry)
+    assertEquals("done", retry.calls.last())
+    assertTrue(folder.listFiles().orEmpty().isEmpty())
+  }
+
+  @Test fun suspensionRejectsNewWorkWithoutProviderConnectionAndCanBeEnabledAgain() {
+    var enabled = false
+    val backend = FakeBackend()
+    val trace = ReaderTraceStore()
+    val engine = ReaderSynthesis(backend, { MemoryPcmBuffer() }, trace = trace, allowed = { enabled })
+    val sink = Sink()
+    engine.synthesize(ReaderRequest("test"), sink)
+    assertEquals(0, backend.catalogCalls)
+    assertTrue(backend.rates.isEmpty())
+    assertEquals(listOf(TextToSpeech.ERROR_SERVICE), sink.errors)
+    assertTrue(trace.render("test").contains("result=ENGINE_SUSPENDED\n"))
+    enabled = true
+    val retry = Sink()
+    engine.synthesize(ReaderRequest("test"), retry)
+    assertEquals("done", retry.calls.last())
+  }
+
   private fun adapter(
     backend: ReaderBackend,
     timeoutMillis: Long = 120_000,
@@ -459,14 +611,22 @@ class ReaderSynthesisTest {
     private val failClose: Boolean = false,
   ) : ReaderPcmBuffer {
     private val output = ByteArrayOutputStream()
-    private var input: ByteArrayInputStream? = null
+    private var position = 0
+    private var sealed = false
     var closed = false
-    override val size get() = output.size().toLong()
-    override fun write(bytes: ByteArray) { check(!closed); output.write(bytes); onWrite() }
-    override fun beginReplay() { check(!closed); input = ByteArrayInputStream(output.toByteArray()) }
-    override fun read(target: ByteArray) = checkNotNull(input).read(target)
-    override fun close() {
-      closed = true; input = null; output.reset()
+    override val size @Synchronized get() = output.size().toLong()
+    @Synchronized override fun write(bytes: ByteArray) { check(!closed && !sealed); output.write(bytes); onWrite() }
+    @Synchronized override fun finishWriting() { check(!closed); sealed = true }
+    @Synchronized override fun read(target: ByteArray): Int {
+      val bytes = output.toByteArray()
+      val count = minOf(target.size, bytes.size - position)
+      if (count == 0) return if (sealed) -1 else 0
+      bytes.copyInto(target, 0, position, position + count)
+      position += count
+      return count
+    }
+    @Synchronized override fun close() {
+      closed = true; output.reset()
       if (failClose) throw IOException("Buffer cleanup failed")
     }
   }
@@ -481,12 +641,14 @@ class ReaderSynthesisTest {
     private val entered: CountDownLatch? = null,
     private val waitCatalogForever: Boolean = false,
     private val betweenEventsMillis: Long = 0,
-    private val waitAfterEvents: Boolean = false,
+    var waitAfterEvents: Boolean = false,
   ) : ReaderBackend {
     val rates = mutableListOf<Float>()
     val names = mutableListOf<String>()
     var cleaned = false
+    var catalogCalls = 0
     override suspend fun voices(): List<BridgeVoice> = withContext(Dispatchers.Default) {
+      catalogCalls++
       if (waitCatalogForever) awaitCancellation()
       catalogFailure?.let { throw it }
       voices

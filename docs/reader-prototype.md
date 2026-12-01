@@ -14,6 +14,10 @@ stall experiment, finalizes pre-start errors, and adds separate About/Reader Log
 activities. The 0.2.1 trace showed successful completion and explicitly stopped
 incomplete requests; the owner reported eventual retry/advancement without a popup.
 That trace did not reproduce the earlier -4 or establish the initiator of Stop.
+The owner subsequently reported 0.2.2 no longer fails as before, with the same
+speech-content errors and a long startup wait. Version 0.2.3 (code 13) adds
+independent growing-file streaming with selectable startup buffering, plus explicit
+engine suspension/disconnection. These changes require a fresh phone comparison.
 
 ## Scope
 
@@ -33,20 +37,24 @@ That trace did not reproduce the earlier -4 or establish the initiator of Stop.
 - Android handles audio playback, queueing, focus, and the reader's file destination.
   The engine synthesizes to a private transient provider WAV while spooling real
   callback PCM into a second private file capped at 64 MiB. DONE and normal provider
-  cleanup must finish before Android start/audio callbacks. Exact PCM is then replayed
-  synchronously in bounded frame-aligned pieces. Failed generation plays no prefix;
-  cap/storage failures are errors, never truncated successful audio.
+  cleanup must finish before successful Android done. Full generation mode requires
+  cleanup before start/audio and plays no failed prefix. Early streaming can start
+  sooner, but a late failure may follow a spoken prefix. Exact PCM is forwarded
+  synchronously in bounded frame-aligned pieces; cap/storage failures are errors,
+  never truncated successful audio.
 - Each provider operation owns an independent Google-targeted connection, with
   its client default pinned to Google and non-Google direct binds refused. Connection
   setup per request adds some overhead; no persistent service model client is kept
   in this prototype. Closing settings cannot close the reader's connection.
-- Provider events are delivered through a bounded eight-event IO producer while
-  Android callbacks remain on the original synthesis thread. The two-minute
-  cumulative catalog/provider-wait budget excludes blocking Android start/audio/
-  done calls: audioAvailable can legitimately wait for playback buffers to drain.
+- An independent IO producer drains provider callbacks to the capped spool. Only
+  conflated format/count/terminal metadata signals reach the original synthesis thread;
+  no playback callback holds the spool lock or backpressures generation. The two-minute
+  catalog/generation deadline is independent of playback, with a bounded cumulative
+  consumer-wait budget as well. Android callbacks stay on the original thread;
+  audioAvailable can legitimately wait for playback buffers to drain.
   Provider cleanup and blocking platform calls remain cooperative; this is not a
   hard overall playback deadline or a guarantee that every binder call is interruptible.
-- Complete generation before playback adds first-sound latency and temporary disk
+- Full generation before playback adds first-sound latency and temporary disk
   usage. It removes playback backpressure from generation, but whether that improves
   the observed intermittent completion stall remains unverified on the phone.
 
@@ -57,9 +65,10 @@ remain errors. Missing-data flags can be stale, as recorded in the feasibility g
 
 ## Setup and short-reader test
 
-1. Install the 0.2.2 main-branch debug APK. Old 0.2.0/0.2.1 builds used different
+1. Install the 0.2.3 main-branch debug APK over 0.2.2; the persistent signer is unchanged.
+   Old 0.2.0/0.2.1 builds used different
    signing keys and require a one-time uninstall; export needed captures first.
-   See [signing and updates](test-signing.md). Open **About** to confirm 0.2.2 / code 12.
+   See [signing and updates](test-signing.md). Open **About** to confirm 0.2.3 / code 13.
 2. Open the app, query **en-US**, select the installed **star02** voice, then tap
    **Use selected voice as engine default**. This saves only the default voice/locale;
    the file-test rate selector does not control reader speed.
@@ -105,9 +114,62 @@ This is an engine-error investigation, not evidence of a global one-at-a-time re
 mode. The current popup does not identify which internal failure produced `-4`.
 See the [investigation record](feasibility.md#reported-equation-narration-omission-and-reader-stall--investigating).
 
-## Compare reader completion in 0.2.2
+## Engine controls and startup buffering — 0.2.3
 
-1. Confirm 0.2.2 in About and use the bridge in @Voice with star02, normal pitch,
+Open **Engine controls** from the main screen. The startup selector is measured in
+**generated audio duration**, not a sleep timer, provider chunk count, or input length:
+
+| Setting | Playback starts |
+| --- | --- |
+| Immediate | As soon as valid nonempty PCM is available; no deliberate startup accumulation |
+| 250 ms (default) | After at least 250 ms of generated PCM |
+| 1 second / 3 seconds | After the selected duration of generated PCM |
+| Full generation | Only after successful generation and provider cleanup, as in 0.2.2 |
+
+A shorter utterance starts on successful completion even if below the selected
+threshold. Changes affect subsequent requests, including queued requests when the
+service begins them. All modes keep a capped 64 MiB private spool to separate fast
+production from slow playback; Immediate is not a claim of zero internal buffering.
+Lower startup amounts can reduce latency but may underrun if generation falls behind,
+and may play a prefix before a later provider/storage failure. No automatic mode
+fallback or speech rewriting is applied. Google can still take time to produce the
+first chunk; the selector cannot remove that latency.
+
+When done, **stop reading in @Voice first**, then tap **Suspend engine and disconnect**.
+This persists suspension, cancels active bridge work, closes owned clients during
+cleanup and blocks new catalog/synthesis work until **Enable engine** is tapped.
+Already queued Android playback is controlled by the reader/framework; the settings
+button is not a replacement for its Stop button. Restarting the bridge does not
+enable a suspended engine. Enabling alone opens no model/speech client; the next
+explicit provider action or reader request does. About, Reader Log and capture
+export remain usable while suspended; provider diagnostics need enablement.
+
+The settings SDK client is now lazy and closes after every owned operation. Reader
+Google connections already close after each generation, including while playback
+continues. Public SDK `stop()`/`close()` and Android `stop()`/`shutdown()` release
+our work/connections; **no supported GPU-unload or CPU/GPU choice exists in the
+pinned public API**. Google owns model residency, and resident GPU memory does not
+by itself establish active GPU compute or idle battery drain. Battery savings and
+actual provider unload have not been measured. Do not force-stop/delete Google's
+shared speech service or models as part of this control.
+
+Phone comparison:
+
+1. Confirm 0.2.3 in About and normal pitch; keep the same voice/rate/text throughout.
+2. Compare Full, 250 ms and Immediate on ordinary paragraphs, then the equation.
+   Note the initial wait, mid-speech gaps, sentence advancement, errors and Stop/recovery.
+3. Copy Reader Log after each run. `startup_buffer_ms` is `full` or the chosen number;
+   early streaming may show output start before provider DONE/closure. Successful
+   requests still require equal provider/buffered/forwarded bytes and accepted done.
+4. Stop @Voice, suspend the engine, leave it idle, and observe heat/battery over a
+   comparable interval. If the reader requests speech while suspended it should get
+   an error with ENGINE_SUSPENDED, without a provider connection. Restart the bridge
+   to check persistence, then enable and retry. A battery observation is not direct
+   proof of GPU unload; report conditions rather than attributing it automatically.
+
+## Compare reader completion in Full generation mode
+
+1. Select Full generation in 0.2.3 and use the bridge in @Voice with star02, normal pitch,
    and a known rate. The supplied 0.2.1 trace recorded 126%; use the same displayed
    reader setting for the first comparison and record it.
 2. Read ordinary sentences first, then retry the previously supplied equation in
@@ -129,7 +191,7 @@ See the [investigation record](feasibility.md#reported-equation-narration-omissi
 The `GENAI_TTS_READER_TRACE_V1` report retains the latest eight requests in the
 shared app process only. It records fixed phase/result labels, counts, lengths,
 voice/rate/pitch metadata, reported PCM format, provider-DONE/flow-end times,
-buffered/forwarded byte totals, attempted output-start time, output-callback time,
+startup buffer choice, buffered/forwarded byte totals, attempted output-start time, output-callback time,
 provider-wait time and final callback
 acceptance. Unknown means an event/value was not observed or is inapplicable.
 Provider bytes can exceed forwarded bytes during prefetch, cancellation or failure.

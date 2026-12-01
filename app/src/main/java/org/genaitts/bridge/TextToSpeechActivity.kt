@@ -75,9 +75,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  * An explicit settings action persists the prototype service's US-English default voice.
  * Service-owned reader work is independent and is never stopped by this activity's lifecycle.
  * About opens installed-version metadata and a read-only process-memory reader log viewer.
+ * Engine controls persist suspension/startup buffering. SDK connections are created only for
+ * explicit provider operations and closed after each operation; suspension cancels owned work.
  */
 class TextToSpeechActivity : ComponentActivity() {
-  private lateinit var speechSynthesizer: SpeechSynthesizer
+  private lateinit var engineControls: EnginePreferences
+  private lateinit var controlsRegistration: AutoCloseable
+  private val sdk = LazySpeechClient({ engineControls.enabled() }) {
+    SpeechSynthesis.getClient(speechSynthesizerOptions(currentLocale) { setVoiceFallbackEnabled(false) })
+  }
+  private val sdkClient: SpeechSynthesizer? get() = sdk.peek()
+  private val speechSynthesizer: SpeechSynthesizer
+    get() = sdk.get()
   private lateinit var inputText: TextInputEditText
   private lateinit var submitButton: Button
   private lateinit var fileSynthesisButton: Button
@@ -127,10 +136,20 @@ class TextToSpeechActivity : ComponentActivity() {
     }
   }
 
-  /** Initializes the sample-derived UI and an exact-voice client; no model download starts here. */
+  /** Initializes the sample-derived UI without opening any speech client or downloading models. */
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_text_to_speech)
+    engineControls = EnginePreferences(this)
+    controlsRegistration = engineControls.observeEnabled { enabled ->
+      if (!enabled) {
+        operationJob?.cancel()
+        try { sdkClient?.stop() } catch (_: Exception) { }
+        if (operationJob?.isCompleted != false) releaseSdkClient()
+        statusText.setText(R.string.text_engine_suspended)
+      }
+      setBusy(operationJob?.isCompleted == false)
+    }
     pendingCaptureExport = savedInstanceState?.getString("pending_capture_export")
       ?.takeIf { it == File(it).name &&
         ((it.startsWith("capture-text-") && it.endsWith(".txt")) ||
@@ -142,6 +161,9 @@ class TextToSpeechActivity : ComponentActivity() {
     defaultVoiceButton = findViewById(R.id.default_voice_button)
     findViewById<Button>(R.id.about_button).setOnClickListener {
       startActivity(Intent(this, AboutActivity::class.java))
+    }
+    findViewById<Button>(R.id.engine_controls_button).setOnClickListener {
+      startActivity(Intent(this, EngineControlsActivity::class.java))
     }
     fileSpeechRateSpinner = findViewById(R.id.file_speech_rate)
     fileSpeechRateSpinner.adapter = ArrayAdapter(
@@ -168,9 +190,6 @@ class TextToSpeechActivity : ComponentActivity() {
     if (savedInstanceState == null) localeSpinner.setText(getString(R.string.hint_locale), false)
     adapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, ArrayList<String>())
     voicesListView.adapter = adapter
-    speechSynthesizer = SpeechSynthesis.getClient(
-      speechSynthesizerOptions(Locale.US) { setVoiceFallbackEnabled(false) }
-    )
     voicesListView.setOnItemClickListener { _, _, position, _ ->
       voicesList.getOrNull(position)?.let { voice ->
         selectVoice(voice)
@@ -187,7 +206,7 @@ class TextToSpeechActivity : ComponentActivity() {
     stopButton.setOnClickListener {
       operationJob?.cancel()
       try {
-        speechSynthesizer.stop()
+        sdkClient?.stop()
       } catch (_: Exception) {
         statusText.setText(R.string.text_stop_failed)
       }
@@ -211,15 +230,16 @@ class TextToSpeechActivity : ComponentActivity() {
 
   /** Cancels owned work and stops playback; closes the client after coroutine cleanup finishes. */
   override fun onDestroy() {
+    controlsRegistration.close()
     operationJob?.cancel()
     try {
-      speechSynthesizer.stop()
+      sdkClient?.stop()
     } catch (_: Exception) {
       // A disconnected SDK must not prevent activity/client cleanup.
     } finally {
       val job = operationJob
-      if (job == null) speechSynthesizer.close()
-      else job.invokeOnCompletion { speechSynthesizer.close() }
+      if (job == null) releaseSdkClient()
+      else job.invokeOnCompletion { releaseSdkClient() }
       super.onDestroy()
     }
   }
@@ -253,9 +273,16 @@ class TextToSpeechActivity : ComponentActivity() {
         // SDK exception messages may contain input; expose only the exception type.
         statusText.text = getString(R.string.text_operation_failed, error.javaClass.simpleName)
       } finally {
+        releaseSdkClient()
         downloadProgressBar.visibility = View.GONE
         setBusy(false)
       }
+    }
+  }
+
+  private fun releaseSdkClient() {
+    try { sdk.close() } catch (_: Exception) {
+      statusText.setText(R.string.text_client_disconnect_failed)
     }
   }
 
@@ -284,10 +311,7 @@ class TextToSpeechActivity : ComponentActivity() {
     adapter.clear()
     if (reconnect) {
       // Voice discovery is cached per client. Refresh only after installation or a rejected voice.
-      speechSynthesizer.close()
-      speechSynthesizer = SpeechSynthesis.getClient(
-        speechSynthesizerOptions(locale) { setVoiceFallbackEnabled(false) }
-      )
+      releaseSdkClient()
       clientRefreshNeeded = false
     }
     val (voices, labels) = withContext(Dispatchers.IO) {
@@ -406,7 +430,7 @@ class TextToSpeechActivity : ComponentActivity() {
         if (capture.outcome == "interrupted") capture.outcome = "failed"
         throw error
       } finally {
-        if (capture.outcome != "completed") speechSynthesizer.stop()
+        if (capture.outcome != "completed") sdkClient?.stop()
       }
     }
     directory
@@ -530,6 +554,10 @@ class TextToSpeechActivity : ComponentActivity() {
   }
 
   private suspend fun copyDiagnostics() {
+    if (!engineControls.enabled()) {
+      statusText.setText(R.string.text_engine_suspended)
+      return
+    }
     statusText.setText(R.string.text_collecting_diagnostics)
     val voice = selectedVoice
     val modelStatus = if (voice == null) "NO_VOICE_SELECTED" else try {
@@ -704,7 +732,7 @@ class TextToSpeechActivity : ComponentActivity() {
   private fun packageVersion(name: String): String = installedPackageVersion(this, name)
 
   private fun setBusy(busy: Boolean) {
-    val controlsBusy = busy || pendingCaptureExport != null
+    val controlsBusy = busy || pendingCaptureExport != null || !engineControls.enabled()
     submitButton.isEnabled = !controlsBusy
     fileSynthesisButton.isEnabled = !controlsBusy && selectedVoice != null
     defaultVoiceButton.isEnabled = !controlsBusy && selectedVoice?.locale == Locale.US
@@ -713,9 +741,9 @@ class TextToSpeechActivity : ComponentActivity() {
     voicesListView.isEnabled = !controlsBusy
     localeSpinner.isEnabled = !controlsBusy
     stopButton.isEnabled = busy
-    diagnosticsButton.isEnabled = !controlsBusy
+    diagnosticsButton.isEnabled = !busy && pendingCaptureExport == null
     prepareVoiceButton.isEnabled = !controlsBusy && selectedVoice != null
-    shareCaptureButton.isEnabled = !controlsBusy
+    shareCaptureButton.isEnabled = !busy && pendingCaptureExport == null
   }
 
   private fun VoiceInfo.key(): String = "${locale.toLanguageTag()}/$name"

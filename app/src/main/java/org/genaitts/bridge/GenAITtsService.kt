@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -32,8 +33,9 @@ internal fun finishReaderError(callback: SynthesisCallback, code: Int) {
 /**
  * Experimental US-English Android TTS engine using silent, exact Google GenAI file synthesis.
  * Owns its backend independently of settings. Android owns queueing, output playback/focus, and
- * client file output; this service first buffers complete generation, then forwards actual format
- * and frame-aligned PCM synchronously on the synthesis thread. Reader rate 50..200% is forwarded,
+ * client file output; this service independently spools generation and forwards actual format
+ * and frame-aligned PCM on the synthesis thread with selectable startup/full buffering.
+ * Explicit suspension cancels work and blocks reconnection. Reader rate 50..200% is forwarded,
  * other rates/non-normal pitch fail. Errors are finalized even before output start.
  * No reader text/audio is logged or retained as a capture; transient provider WAVs/PCM are deleted.
  * Voice discovery uses Google's live offline US star catalog, not the system default or SDK preview.
@@ -43,6 +45,8 @@ class GenAITtsService : TextToSpeechService() {
   private lateinit var backend: GenAIBackend
   private lateinit var synthesis: ReaderSynthesis
   private lateinit var preferences: VoicePreferences
+  private lateinit var controls: EnginePreferences
+  private lateinit var controlsRegistration: AutoCloseable
   private val lifetime = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val catalogLock = Any()
   @Volatile private var cachedVoices = emptyList<BridgeVoice>()
@@ -52,18 +56,26 @@ class GenAITtsService : TextToSpeechService() {
   /** Initializes service-owned resources before accepting Android requests; does not download models. */
   override fun onCreate() {
     preferences = VoicePreferences(this)
+    controls = EnginePreferences(this)
     val readerDirectory = File(noBackupFilesDir, "reader-audio")
     backend = GenAIBackend({ AndroidVoiceCatalogProbe(applicationContext) }, readerDirectory)
     storageReady = try { backend.clearOrphans(); true } catch (_: Exception) { false }
     synthesis = ReaderSynthesis(backend, { FileReaderPcmBuffer(readerDirectory) },
       maxInputLength = TextToSpeech.getMaxSpeechInputLength(),
-      trace = ReaderDiagnostics.store)
+      trace = ReaderDiagnostics.store, allowed = controls::enabled)
+    controlsRegistration = controls.observeEnabled { enabled ->
+      if (!enabled) {
+        synthesis.stop()
+        lifetime.coroutineContext.cancelChildren()
+      }
+    }
     super.onCreate()
     lifetime.launch { catalog() }
   }
 
   /** Cancels only service work; settings owns its own clients and remains unaffected. */
   override fun onDestroy() {
+    controlsRegistration.close()
     synthesis.close()
     lifetime.cancel()
     super.onDestroy()
@@ -111,7 +123,8 @@ class GenAITtsService : TextToSpeechService() {
     }
     synthesis.synthesize(
       ReaderRequest(request.charSequenceText?.toString().orEmpty(), request.voiceName, preferences.defaultVoice(),
-        request.language.orEmpty(), request.country.orEmpty(), request.variant.orEmpty(), request.speechRate, request.pitch),
+        request.language.orEmpty(), request.country.orEmpty(), request.variant.orEmpty(), request.speechRate, request.pitch,
+        startupBufferMillis = controls.startupBufferMillis()),
       object : ReaderOutput {
         override val maxBufferSize: Int get() = callback.maxBufferSize
         override val finished: Boolean get() = callback.hasFinished()
@@ -126,11 +139,14 @@ class GenAITtsService : TextToSpeechService() {
   }
 
   private fun catalog(refresh: Boolean = false): List<BridgeVoice> {
+    if (!controls.enabled()) return cachedVoices
     // Main-thread callbacks must not block the looper needed by Google TTS initialization.
     if (Looper.myLooper() == Looper.getMainLooper()) return cachedVoices
     synchronized(catalogLock) {
       if (!refresh && catalogTime != 0L && SystemClock.elapsedRealtime() - catalogTime < 15_000) return cachedVoices
-      cachedVoices = try { runBlocking(lifetime.coroutineContext) { backend.voices() } }
+      cachedVoices = try { runBlocking(lifetime.coroutineContext) {
+        if (controls.enabled()) backend.voices() else cachedVoices
+      } }
         catch (_: Exception) { emptyList() }
       catalogTime = SystemClock.elapsedRealtime()
       return cachedVoices

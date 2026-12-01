@@ -15,6 +15,24 @@
      Modified for GenAI TTS Bridge: TTS-only auditioning and feasibility messages. -->
 <resources>
     <string name="app_name">GenAI TTS Bridge</string>
+    <string name="title_engine_controls">Engine controls</string>
+    <string name="button_suspend_engine">Suspend engine and disconnect</string>
+    <string name="button_enable_engine">Enable engine</string>
+    <string name="text_engine_enabled">Engine enabled. Speech connections open only for requested work.</string>
+    <string name="text_engine_suspended">Engine suspended. New speech/provider requests are blocked until enabled.</string>
+    <string name="text_disconnect_scope">Stop reading in your reader, then suspend here when done. This cancels bridge work and closes our speech clients. Google controls GPU/model residency; Android exposes no guaranteed GPU-unload command. Models are not deleted.</string>
+    <string name="text_client_disconnect_failed">A speech client could not confirm disconnection.</string>
+    <string name="label_reader_startup_buffer">Reader startup audio buffer</string>
+    <string name="text_buffer_scope">Applies to the next reader request. Streaming drains Google independently of playback into a capped private temporary file. Immediate adds no deliberate startup buffer; Google still needs time to produce audio. Short buffers may underrun or play a prefix before a later provider error. Full generation waits for successful completion before any playback. No mode repairs provider speech omissions.</string>
+    <string name="text_engine_setting_saved">Engine setting saved.</string>
+    <string name="text_engine_setting_failed">Could not durably save the engine setting.</string>
+    <string-array name="reader_buffer_options">
+        <item>Immediate streaming (no startup wait)</item>
+        <item>250 ms audio (default)</item>
+        <item>1 second audio</item>
+        <item>3 seconds audio</item>
+        <item>Full generation (0.2.2 behavior)</item>
+    </string-array>
     <string name="button_about">About</string>
     <string name="title_about">About GenAI TTS Bridge</string>
     <string name="about_versions">App version: %1$s\nPackage: %2$s\nBuild type: %3$s\nAndroid: %4$s (API %5$d)\nDevice: %6$s\nGoogle Speech: %7$s\nML Kit TTS SDK: %8$s</string>

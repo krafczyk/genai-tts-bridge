@@ -10,7 +10,7 @@ internal enum class ReaderPhase {
 internal enum class ReaderResult {
   RUNNING, SUCCESS, OUTPUT_ALREADY_FINISHED, SERVICE_CLOSED, CONCURRENT_REQUEST, INVALID_REQUEST,
   CATALOG_UNAVAILABLE, CATALOG_TIMEOUT, PROVIDER_TIMEOUT, VOICE_UNAVAILABLE, PROTOCOL_ERROR,
-  OUTPUT_REJECTED, PROVIDER_ERROR, STORAGE_ERROR, SYNTHESIS_EXCEPTION, STOPPED,
+  OUTPUT_REJECTED, PROVIDER_ERROR, STORAGE_ERROR, SYNTHESIS_EXCEPTION, STOPPED, ENGINE_SUSPENDED,
 }
 
 /**
@@ -31,6 +31,7 @@ internal class ReaderTraceStore(
     val ratePercent: Int,
     val pitchPercent: Int,
     val languageSupported: Boolean,
+    val startupBufferMillis: Int?,
     var phase: ReaderPhase = ReaderPhase.REQUEST,
     var phaseSince: Long = started,
     var result: ReaderResult = ReaderResult.RUNNING,
@@ -60,8 +61,9 @@ internal class ReaderTraceStore(
   init { require(capacity in 1..32) }
 
   /** Starts a metadata-only record. Input values are lengths/settings, never the request object. */
-  @Synchronized fun begin(length: Int, rate: Int, pitch: Int, languageSupported: Boolean): Long {
-    val record = Record(++sequence, nanoTime(), length, rate, pitch, languageSupported)
+  @Synchronized fun begin(length: Int, rate: Int, pitch: Int, languageSupported: Boolean,
+    startupBufferMillis: Int? = null): Long {
+    val record = Record(++sequence, nanoTime(), length, rate, pitch, languageSupported, startupBufferMillis)
     if (records.size == capacity) records.removeFirst()
     records.addLast(record)
     return record.id
@@ -159,6 +161,7 @@ internal class ReaderTraceStore(
       field("rate_percent", record.ratePercent)
       field("pitch_percent", record.pitchPercent)
       field("language_supported", record.languageSupported)
+      field("startup_buffer_ms", record.startupBufferMillis ?: "full")
       field("result", record.result)
       field("error_code", record.errorCode)
       field("last_phase", record.phase)

@@ -60,6 +60,12 @@
         android:text="@string/button_engine_default" />
 
     <!-- Buttons at the bottom -->
+    <Button
+        android:id="@+id/engine_controls_button"
+        android:layout_below="@id/default_voice_button"
+        android:layout_height="wrap_content"
+        android:layout_width="match_parent"
+        android:text="@string/title_engine_controls" />
     <LinearLayout
         android:id="@+id/synthesis_controls"
         style="?android:attr/buttonBarStyle"
@@ -227,7 +233,7 @@
     <!-- ListView fills the middle space -->
     <ListView
         android:id="@+id/voices_list_view"
-        android:layout_below="@id/default_voice_button"
+        android:layout_below="@id/engine_controls_button"
         android:layout_above="@id/status_layout"
         android:layout_height="match_parent"
         android:layout_width="match_parent"

@@ -8,10 +8,11 @@ application discovers voices, downloads models, auditions speech, and captures
 emitted audio and timing data. **Version 0.2.0 adds an experimental US-English
 Android TTS engine for Android/@Voice testing.** The owner confirmed successful
 basic text rendering through @Voice; extended reader behavior is still being evaluated.
-**0.2.2 buffers complete provider generation before reader playback**, adds separate
-About and Reader Log screens, and introduces persistent test signing for main-branch
-APK updates. This is an experiment for intermittent reader completion stalls;
-hardware confirmation is pending. A reported
+**0.2.3 adds engine suspension/disconnection and selectable reader startup buffering**,
+including immediate streaming and the full-generation mode from 0.2.2. The owner
+reports that 0.2.2 is no longer failing as before, but has a long wait before speech.
+Early streaming is a new phone experiment, not yet a verified latency/reliability fix.
+A reported
 equation omission is reproduced in Google's direct output; it is not fixed here.
 Public Android file synthesis produced the
 same audio as the GenAI preview without audible playback on the tested S25 Ultra. All eight voices rendered
@@ -24,6 +25,10 @@ tracked in the [feasibility guide](docs/feasibility.md).
   voices, exact voice selection, reader-requested speed, synchronous PCM output,
   and Stop/recovery. See the [reader prototype guide](docs/reader-prototype.md).
 - An explicit **Use selected voice as engine default** settings action for en-US.
+- **Engine controls**: suspend/cancel owned work and block new provider connections
+  until explicitly enabled; select Immediate, 250 ms (default), 1 s, 3 s or Full
+  generation startup buffering. Settings clients are lazy and close after operations.
+  Disconnection cannot guarantee Google's GPU-model eviction or measured battery savings.
 - **About** shows installed version/build and provider/device metadata. Its
   **View reader log** button opens a separate selectable log screen with Refresh/Copy.
 - **Copy diagnostics → Reader request trace**: bounded in-memory stages, settings,
@@ -91,7 +96,7 @@ with published APKs. No signing keys or voice models are included in Git.
 See [test signing and APK updates](docs/test-signing.md) for CI signing, certificate
 verification, private-key backup and the one-time migration from older test APKs.
 
-## Try the Android / @Voice prototype (0.2.2)
+## Try the Android / @Voice prototype (0.2.3)
 
 Query `en-US`, select an installed voice, and tap **Use selected voice as engine
 default**. Select **GenAI TTS Bridge** in Android TTS settings and try the sample,
@@ -103,11 +108,22 @@ and follow-up reader checks. Successful earlier file tests are not a service tes
 Reader synthesis uses real PCM through an independent Google-targeted connection,
 with its client default pinned to Google to prevent fallback into the bridge.
 It never invokes SDK preview playback. Reader text/audio is not logged or captured.
-Each request spools exact PCM to a capped 64 MiB private temporary file and requires
-provider DONE plus successful provider cleanup before starting Android output. This
-adds generation delay before first sound and transient disk usage; it does not
-repair words omitted by the provider. Temporary WAV/PCM files are deleted after
+Each request spools exact PCM to a capped 64 MiB private temporary file on an
+independent producer. Android output can start after the selected amount of generated
+audio, or after complete successful generation in Full mode. Streaming overlaps
+generation/playback; a late provider error can follow a spoken prefix. Playback never
+holds the spool lock or controls provider draining. Temporary WAV/PCM files are deleted after
 requests, with scoped orphan cleanup at service startup. Android owns playback and queueing.
+
+Open **Engine controls** to change startup buffering for the next request. Immediate
+adds no deliberate startup wait, but still has provider connection/generation latency
+and disk-backed decoupling. It is not literally zero buffering. Full generation retains
+the 0.2.2 behavior. When done, stop the reader and tap **Suspend engine and disconnect**.
+This setting survives process restart and prevents further bridge provider work until
+**Enable engine** is tapped. No voice model is deleted. Google's APIs expose client
+stop/close/shutdown, not a guaranteed GPU-unload command; model residency and ongoing
+battery use cannot be inferred from a bound client or resident GPU memory alone.
+See the [engine controls and phone protocol](docs/reader-prototype.md#engine-controls-and-startup-buffering--023).
 
 Open **About** to check the installed version/build. For a reader error, immediately
 open **About → View reader log → Copy log** (or **Copy diagnostics → Reader request

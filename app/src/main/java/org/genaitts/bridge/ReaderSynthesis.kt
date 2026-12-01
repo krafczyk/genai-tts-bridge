@@ -15,13 +15,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
@@ -36,6 +34,7 @@ internal data class ReaderRequest(
   val variant: String = "",
   val ratePercent: Int = 100,
   val pitchPercent: Int = 100,
+  val startupBufferMillis: Int? = null,
 )
 
 /** US-English prototype language contract, accepting Android ISO2 or ISO3 language/country codes. */
@@ -85,20 +84,25 @@ internal class ReaderFailure(
   val result: ReaderResult = ReaderResult.PROTOCOL_ERROR,
 ) : IllegalStateException("Reader synthesis failed")
 
-/** Producer failures are transported as values, never left to an uncaught coroutine error logger. */
-private sealed interface ProviderDelivery {
-  data class Event(val value: FileSynthesisEvent) : ProviderDelivery
-  data class Failure(val cause: Exception) : ProviderDelivery
-}
+/** Conflated progress contains no PCM; private failures never reach uncaught coroutine logging. */
+private data class GenerationProgress(
+  val format: CaptureAudioFormat? = null,
+  val bytes: Long = 0,
+  val finished: Boolean = false,
+  val failure: Exception? = null,
+)
 
 /**
  * Synchronous adapter for [backend]. [synthesize] returns only after synthesis/cleanup and terminal
  * output, always invoking callbacks on its calling thread. [stop] and [close] may run concurrently;
  * close rejects new work. A second overlapping request fails without disturbing the active one.
- * [timeoutMillis] bounds cumulative catalog/provider wait, excluding blocking Android output calls.
- * [bufferFactory] owns capped temporary PCM storage for each request. Provider generation/cleanup
- * completes before any Android output callback; playback backpressure cannot stall that generation.
- * The bounded IO producer is drained to storage, then exact PCM is replayed on the original thread.
+ * [timeoutMillis] bounds catalog plus independent generation time and cumulative consumer wait,
+ * excluding blocking Android output calls. Cleanup/platform I/O still requires cooperation.
+ * [bufferFactory] owns capped concurrent PCM storage; an independent IO producer drains generation
+ * regardless of playback pace. A null startup buffer waits for complete generation/cleanup; otherwise
+ * playback starts after that duration of audio (or an earlier successful short completion). Streaming
+ * may play a prefix before a later failure; only DONE, normal cleanup and exact replay permit success.
+ * [allowed] gates new work during explicit engine suspension; [stop] cancels active work separately.
  * Storage/platform calls and cleanup remain cooperative. [trace] optionally records bounded metadata,
  * never text/audio, and distinguishes producer completion from Android callback acceptance.
  * Enforces [maxInputLength], 50..200% rates, normal pitch, exact voice/language, real format,
@@ -111,6 +115,7 @@ internal class ReaderSynthesis(
   private val timeoutMillis: Long = 120_000,
   private val maxInputLength: Int = 4_000,
   private val trace: ReaderTraceStore? = null,
+  private val allowed: () -> Boolean = { true },
 ) : AutoCloseable {
   // Provider failures can also cancel the Job; track explicit Stop separately when mapping errors.
   private data class ActiveRequest(val traceId: Long, val job: Job = Job(), val stopped: AtomicBoolean = AtomicBoolean(false))
@@ -121,9 +126,15 @@ internal class ReaderSynthesis(
 
   fun synthesize(request: ReaderRequest, output: ReaderOutput) {
     val supported = readerLanguageSupport(request.language, request.country, request.variant) >= 0
-    val id = trace?.begin(request.text.length, request.ratePercent, request.pitchPercent, supported) ?: 0L
+    val id = trace?.begin(request.text.length, request.ratePercent, request.pitchPercent, supported,
+      request.startupBufferMillis) ?: 0L
     if (output.finished) {
       trace?.finish(id, ReaderResult.OUTPUT_ALREADY_FINISHED)
+      return
+    }
+    if (!allowed()) {
+      output.error(TextToSpeech.ERROR_SERVICE)
+      trace?.finish(id, ReaderResult.ENGINE_SUSPENDED, TextToSpeech.ERROR_SERVICE)
       return
     }
     val requestState = ActiveRequest(id)
@@ -158,6 +169,7 @@ internal class ReaderSynthesis(
     try {
       if (closed.get()) { requestState.stopped.set(true); job.cancel(); trace?.stop(id) }
       runBlocking(job) {
+        if (!allowed()) throw ReaderFailure(TextToSpeech.ERROR_SERVICE, ReaderResult.ENGINE_SUSPENDED)
         var remainingWait = TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         suspend fun <T> awaitProvider(stage: ReaderPhase, work: suspend () -> T): T {
           phase = stage
@@ -174,7 +186,8 @@ internal class ReaderSynthesis(
           }
         }
         if (request.text.isBlank() || request.text.length > maxInputLength ||
-          request.ratePercent !in 50..200 || request.pitchPercent != 100 || !supported) {
+          request.ratePercent !in 50..200 || request.pitchPercent != 100 || !supported ||
+          (request.startupBufferMillis != null && request.startupBufferMillis !in 0..5_000)) {
           throw ReaderFailure(TextToSpeech.ERROR_INVALID_REQUEST, ReaderResult.INVALID_REQUEST)
         }
         val voices = awaitProvider(ReaderPhase.CATALOG) { backend.voices() }
@@ -182,88 +195,106 @@ internal class ReaderSynthesis(
           ?: throw ReaderFailure(if (voices.isEmpty()) TextToSpeech.ERROR_NOT_INSTALLED_YET
             else TextToSpeech.ERROR_INVALID_REQUEST, ReaderResult.VOICE_UNAVAILABLE)
         trace?.voice(id, voice.name)
-        var format: CaptureAudioFormat? = null
-        var totalBytes = 0L
-        var done = false
         trace?.phase(id, ReaderPhase.BUFFER_WRITE)
         bufferFactory().use { pcm ->
           supervisorScope {
-            val events = backend.synthesize(request.text, voice.name, request.ratePercent / 100f)
-              .onEach { trace?.provider(id, it) }
-              .onCompletion { trace?.providerClosed(id, it != null) }
-              .map<FileSynthesisEvent, ProviderDelivery> { ProviderDelivery.Event(it) }
-              .catch { error ->
-                if (error is CancellationException || error !is Exception) throw error
-                emit(ProviderDelivery.Failure(error))
+            val progress = MutableStateFlow(GenerationProgress())
+            phase = ReaderPhase.WAIT_PROVIDER
+            val generationBudget = (remainingWait / 1_000_000).coerceAtLeast(1)
+            val producer = launch(Dispatchers.IO) {
+              var state = GenerationProgress()
+              var done = false
+              var observedFailure: Exception? = null
+              try {
+                withTimeout(generationBudget) {
+                  backend.synthesize(request.text, voice.name, request.ratePercent / 100f)
+                    .onEach { trace?.provider(id, it) }
+                    .onCompletion { trace?.providerClosed(id, it != null) }
+                    .collect { event ->
+                      try {
+                        currentCoroutineContext().ensureActive()
+                        if (done) throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
+                        when (event) {
+                          is FileSynthesisEvent.Format -> {
+                            androidPcmEncoding(event.value)
+                            if (state.format != null && state.format != event.value) {
+                              throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
+                            }
+                            state = state.copy(format = event.value)
+                          }
+                          is FileSynthesisEvent.Audio -> {
+                            val frame = state.format?.frameBytes() ?: throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
+                            if (event.bytes.size % frame != 0) throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
+                            pcm.write(event.bytes)
+                            trace?.buffered(id, event.bytes.size)
+                            state = state.copy(bytes = state.bytes + event.bytes.size)
+                          }
+                          FileSynthesisEvent.Done -> done = true
+                          is FileSynthesisEvent.Error -> throw ReaderFailure(providerError(event.code), ReaderResult.PROVIDER_ERROR)
+                          is FileSynthesisEvent.Status -> if (event.value == "STOP") {
+                            throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS, ReaderResult.PROVIDER_ERROR)
+                          }
+                        }
+                        progress.value = state
+                      } catch (error: Exception) {
+                        observedFailure = error
+                        throw error
+                      }
+                    }
+                }
+                if (!done || state.format == null || state.bytes == 0L) throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
+                if (pcm.size != state.bytes) throw IOException("Reader buffer byte mismatch")
+                pcm.finishWriting()
+                progress.value = state.copy(finished = true)
+              } catch (error: Exception) {
+                progress.value = state.copy(finished = true, failure = observedFailure ?: error)
               }
-              .buffer(8).flowOn(Dispatchers.IO).produceIn(this)
+            }
             try {
-              while (true) {
-                val next = awaitProvider(ReaderPhase.WAIT_PROVIDER) { events.receiveCatching() }
-                if (next.isClosed) {
-                  next.exceptionOrNull()?.let { throw it }
-                  break
-                }
-                val event = when (val delivery = next.getOrThrow()) {
-                  is ProviderDelivery.Event -> delivery.value
-                  is ProviderDelivery.Failure -> throw delivery.cause
-                }
-                currentCoroutineContext().ensureActive()
-                if (done) throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
-                when (event) {
-                  is FileSynthesisEvent.Format -> {
-                    androidPcmEncoding(event.value)
-                    if (format == null) {
-                      format = event.value
-                    } else if (format != event.value) throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
-                  }
-                  is FileSynthesisEvent.Audio -> {
-                    val frame = format?.frameBytes() ?: throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
-                    if (event.bytes.size % frame != 0) throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
-                    trace?.phase(id, ReaderPhase.BUFFER_WRITE)
-                    pcm.write(event.bytes)
-                    trace?.buffered(id, event.bytes.size)
-                    totalBytes += event.bytes.size
-                  }
-                  FileSynthesisEvent.Done -> done = true
-                  is FileSynthesisEvent.Error -> throw ReaderFailure(providerError(event.code), ReaderResult.PROVIDER_ERROR)
-                  is FileSynthesisEvent.Status -> if (event.value == "STOP") {
-                    throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS, ReaderResult.PROVIDER_ERROR)
-                  }
-                }
+              var state = progress.value
+              suspend fun changed() {
+                val previous = state
+                state = awaitProvider(ReaderPhase.WAIT_PROVIDER) { progress.first { it != previous } }
               }
+              while (true) {
+                state.failure?.let { throw it }
+                val format = state.format
+                val milliseconds = request.startupBufferMillis
+                val enough = format != null && state.bytes > 0 && milliseconds != null &&
+                  state.bytes >= ((format.sampleRateHz.toLong() * milliseconds + 999) / 1_000) * format.frameBytes()
+                if (state.finished || enough) break
+                changed()
+              }
+              val format = state.format ?: throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
+              currentCoroutineContext().ensureActive()
+              if (!outputCall(ReaderPhase.OUTPUT_START) { output.start(format) }) {
+                throw ReaderFailure(TextToSpeech.ERROR_OUTPUT, ReaderResult.OUTPUT_REJECTED)
+              }
+              val frame = format.frameBytes()
+              val limit = minOf(output.maxBufferSize, 8_192).let { it - it % frame }
+              if (limit <= 0) throw ReaderFailure(TextToSpeech.ERROR_OUTPUT, ReaderResult.OUTPUT_REJECTED)
+              val bytes = ByteArray(limit)
+              var forwarded = 0L
+              while (true) {
+                currentCoroutineContext().ensureActive()
+                state = progress.value
+                state.failure?.let { throw it }
+                trace?.phase(id, ReaderPhase.BUFFER_READ)
+                val count = pcm.read(bytes)
+                if (count < 0 && state.finished) break
+                if (count <= 0) { changed(); continue }
+                if (count % frame != 0) throw IOException("Reader buffer frame mismatch")
+                currentCoroutineContext().ensureActive()
+                if (!outputCall(ReaderPhase.OUTPUT_AUDIO, count) { output.audio(bytes, 0, count) }) {
+                  throw ReaderFailure(TextToSpeech.ERROR_OUTPUT, ReaderResult.OUTPUT_REJECTED)
+                }
+                forwarded += count
+              }
+              if (forwarded != state.bytes) throw IOException("Reader buffer replay mismatch")
             } finally {
-              events.cancel()
+              producer.cancel()
             }
           }
-          currentCoroutineContext().ensureActive()
-          val completedFormat = format ?: throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
-          if (!done || totalBytes == 0L) throw ReaderFailure(TextToSpeech.ERROR_SYNTHESIS)
-          if (pcm.size != totalBytes) throw IOException("Reader buffer byte mismatch")
-          trace?.phase(id, ReaderPhase.BUFFER_READ)
-          pcm.beginReplay()
-          currentCoroutineContext().ensureActive()
-          if (!outputCall(ReaderPhase.OUTPUT_START) { output.start(completedFormat) }) {
-            throw ReaderFailure(TextToSpeech.ERROR_OUTPUT, ReaderResult.OUTPUT_REJECTED)
-          }
-          val frame = completedFormat.frameBytes()
-          val limit = minOf(output.maxBufferSize, 8_192).let { it - it % frame }
-          if (limit <= 0) throw ReaderFailure(TextToSpeech.ERROR_OUTPUT, ReaderResult.OUTPUT_REJECTED)
-          val bytes = ByteArray(limit)
-          var forwarded = 0L
-          while (true) {
-            currentCoroutineContext().ensureActive()
-            trace?.phase(id, ReaderPhase.BUFFER_READ)
-            val count = pcm.read(bytes)
-            if (count < 0) break
-            if (count == 0 || count % frame != 0) throw IOException("Reader buffer frame mismatch")
-            currentCoroutineContext().ensureActive()
-            if (!outputCall(ReaderPhase.OUTPUT_AUDIO, count) { output.audio(bytes, 0, count) }) {
-              throw ReaderFailure(TextToSpeech.ERROR_OUTPUT, ReaderResult.OUTPUT_REJECTED)
-            }
-            forwarded += count
-          }
-          if (forwarded != totalBytes) throw IOException("Reader buffer replay mismatch")
         }
         currentCoroutineContext().ensureActive()
         val accepted = outputCall(ReaderPhase.OUTPUT_DONE) { output.done() }

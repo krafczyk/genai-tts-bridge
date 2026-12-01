@@ -1120,9 +1120,61 @@ API 26/35, both nonexported activities and the persistent signer. The exact CI
 signing shell block was exercised against the old ephemeral-signed 0.2.1 APK: it
 re-signed successfully with the pinned certificate; missing/malformed secrets and
 a mismatched expected fingerprint failed, deleting temporary keys on each path.
-The remote Actions run has not yet been performed for this version. No phone is connected locally;
-buffering is **not yet a confirmed stall fix**, and no semantic omission workaround
-is implemented. Follow the updated [0.2.2 phone protocol](reader-prototype.md).
+At that local-verification point no remote run had been performed. Publication then
+passed [Actions run 46671271121](https://github.com/krafczyk/genai-tts-bridge/actions/runs/46671271121),
+and the downloaded APK's 0.2.2 identity and persistent certificate were verified.
+No phone is connected locally; the owner's subsequent report is recorded below.
+
+### Owner follow-up, resource release and lower-latency experiment — 0.2.3
+
+After installing 0.2.2, the owner reported that it is no longer failing as before,
+but still has the same speech-content errors and a long startup wait. This supports
+an owner-observed improvement for the tested use; no new trace, sustained-duration
+check or proof of the original stall's cause was supplied. The independent provider
+omission remains unresolved.
+
+The owner also suspects high GPU battery use and requested explicit unloading.
+No battery/GPU measurement or idle-drain reproduction has been supplied. Inspection
+of the pinned SDK public classes and the published
+[SpeechSynthesizer API](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizer)
+and [options](https://developers.google.com/android/reference/com/google/mlkit/genai/texttospeech/SpeechSynthesizerOptions.Builder)
+finds stop/close, but no GPU-unload or accelerator selection command. Android's
+public [TextToSpeech shutdown](https://developer.android.com/reference/android/speech/tts/TextToSpeech#shutdown())
+releases a client connection; it does not promise shared provider-model eviction.
+Resident model memory alone does not establish ongoing GPU work or idle power use.
+
+The service already closes each Google connection after generation. The activity
+previously eagerly opened and retained its SDK client until destruction. Version
+**0.2.3 / code 13** creates that client only for explicit provider work and closes
+it after every owned operation. Engine controls adds persistent suspension: cancel
+owned work, close clients during cleanup and reject new catalog/synthesis connections
+until explicit enablement. It does not delete models, kill Google's shared process,
+or promise GPU unload/battery savings. Enabling and opening settings alone do not
+bind a speech client. Real idle-power and lifecycle behavior needs phone observation.
+
+For latency, a separate IO producer drains callback PCM into a capped growing private
+file independently of Android playback. Short synchronized file reads/writes never
+hold their lock across output callbacks. Conflated progress signals carry metadata,
+not audio, so a blocked Android consumer cannot fill an audio-event queue back to
+Google. Startup choices are Immediate, 250 ms (default), 1 s, 3 s of generated audio,
+or Full generation (0.2.2 behavior). Short requests flush on successful completion.
+The provider has an independent catalog-plus-generation deadline, while playback
+time is excluded. All successful modes require format/frame validity, nonempty
+PCM, DONE, normal cleanup, byte-exact replay and spool deletion before accepted done.
+Early streaming may play a prefix before a late error and may underrun; those are
+honest failures/gaps, not successful truncation or automatic text/mode substitution.
+Immediate still uses the temporary spool and cannot eliminate provider first-chunk
+latency. This is a lower-latency hypothesis to test, not a hardware-verified fix.
+
+All **57 focused tests** pass for independent production/closure during a blocked Android
+callback, startup thresholds, short completion, streaming late error/cancellation,
+suspension admission and lazy-client creation/release/failure. The full **126 JVM
+tests across thirteen suites**, assembleDebug and lintDebug pass with empty test
+stdout/stderr. Lint has zero errors and the same three existing warnings. The local
+APK retains the persistent signing certificate for in-place updates from 0.2.2.
+No local phone is connected; neither streaming behavior nor battery/GPU effects
+have been device-verified. See the
+[Engine controls protocol](reader-prototype.md#engine-controls-and-startup-buffering--023).
 
 ## Device protocol
 

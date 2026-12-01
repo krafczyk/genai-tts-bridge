@@ -160,6 +160,16 @@ completion. Pre-start errors use Android error/done finalization without dummy
 audio. This is a controlled reader-stall experiment, not a verified device fix or
 solution for semantic provider omissions.
 
+Version 0.2.3 adds independently produced growing-file streaming with a selected
+startup audio duration (Immediate / 250 ms default / 1 s / 3 s) and retains Full
+generation mode. Only short spool I/O is synchronized; no Android output call holds
+the spool lock or stalls provider draining. Conflated metadata signals do not carry
+PCM, so producer memory does not grow with playback lag. DONE, normal provider
+cleanup, exact replay and spool cleanup remain required before successful done.
+Streaming can play a prefix before a later error; full mode retains prevalidation.
+The provider's independent deadline covers catalog plus generation time, excluding
+playback; consumer wait is also bounded. No text rewriting/splitting is introduced.
+
 ### Settings and auditioning
 
 Retain locale selection, voice discovery, downloads, and preview. Add model status,
@@ -174,6 +184,11 @@ and a separate Reader Log activity for selectable bounded process-memory entries
 with explicit Refresh/Copy and no provider query or persisted snapshot. Trusted
 main-branch APKs use a persistent private test signer for update continuity;
 see [test signing](../test-signing.md).
+Version 0.2.3 adds Engine controls for private persistent suspension and startup
+buffering. Suspension cancels active owned work, prevents new catalog/synthesis
+connections, and leaves models installed. Settings creates its SDK client lazily
+and closes it after each explicit operation. Neither SDK close nor Android shutdown
+is a documented GPU-unload guarantee; battery/GPU effects need hardware measurement.
 
 ## Implementation checklist
 

@@ -77,10 +77,13 @@ The reader timeout budgets provider/catalog wait, not wall-clock playback: Andro
 audioAvailable may legitimately block at playback pace. Keep provider production
 bounded/off-thread and all Android output callbacks on the original synthesis
 thread. DONE plus normal producer cleanup must precede accepted callback.done.
-Version 0.2.2 drains generation to a private capped 64 MiB PCM spool before any
-Android start/audio callback; provider cleanup must finish before playback starts.
-Replay exact PCM without resampling, keep bounded frame-aligned buffers, and never
-play an incomplete provider prefix. Finalize pre-start failures with error then done
+Version 0.2.3 adds explicitly selected early streaming/startup buffers alongside
+0.2.2 full-generation mode. Drain provider PCM independently to a private capped
+64 MiB spool; Android playback must never hold the spool lock or block its producer.
+Full mode requires provider cleanup before playback and never plays an incomplete
+prefix; streaming may play a prefix before a later error, never report it successful.
+Replay exact PCM without resampling and keep bounded frame-aligned buffers.
+Finalize pre-start failures with error then done
 as required by Android; explicit caller Stop is already framework-owned. A provider
 STOP without a caller Stop is an error, not a silently abandoned reader request.
 Delete transient reader WAVs/PCM after every result/cancellation and clean only scoped
@@ -89,6 +92,11 @@ and Reader Log activities must not query synthesis or persist diagnostic view st
 Persist only an explicitly selected US
 default voice/locale. A service build is not proof of Android/@Voice compatibility;
 follow docs/reader-prototype.md and record device results in docs/feasibility.md.
+Persist explicit engine suspension and startup-buffer settings only. Suspension
+cancels owned work and prevents new provider connections until explicitly enabled.
+Create the settings SDK client lazily and close it after owned operations. Public
+stop/close/shutdown releases our clients, not a guaranteed GPU-model eviction;
+never claim GPU idleness, battery savings or provider unload without evidence.
 In scope: SDK/download errors, cancellation, partial captures, storage failure,
 device incompatibility, and accidental disclosure through logs or backups.
 Out of scope: rooted devices, malicious OS/Google service, model-provider

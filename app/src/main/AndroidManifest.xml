@@ -48,6 +48,11 @@
                 android:resource="@xml/capture_file_paths" />
         </provider>
         <activity
+            android:name=".EngineControlsActivity"
+            android:exported="false"
+            android:label="@string/title_engine_controls"
+            android:parentActivityName=".TextToSpeechActivity" />
+        <activity
             android:name=".ReaderLogActivity"
             android:exported="false"
             android:label="@string/title_reader_log"

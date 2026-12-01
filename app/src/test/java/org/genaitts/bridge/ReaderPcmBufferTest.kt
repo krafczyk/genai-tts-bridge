@@ -22,7 +22,7 @@ class ReaderPcmBufferTest {
       buffer.write(expected.copyOfRange(0, 7))
       buffer.write(expected.copyOfRange(7, expected.size))
       assertEquals(expected.size.toLong(), buffer.size)
-      buffer.beginReplay()
+      buffer.finishWriting()
       val replayed = ByteArrayOutputStream()
       val chunk = ByteArray(8_192)
       val sizes = mutableListOf<Int>()
@@ -46,7 +46,7 @@ class ReaderPcmBufferTest {
       it.write(byteArrayOf(1, 2, 3, 4))
       assertThrows(IOException::class.java) { it.write(byteArrayOf(5, 6, 7, 8)) }
       assertEquals(4L, it.size)
-      it.beginReplay()
+      it.finishWriting()
       val bytes = ByteArray(8)
       assertEquals(4, it.read(bytes))
       assertArrayEquals(byteArrayOf(1, 2, 3, 4), bytes.copyOf(4))
@@ -60,7 +60,7 @@ class ReaderPcmBufferTest {
       val folder = temporary.newFolder()
       FileReaderPcmBuffer(folder).use {
         it.write(ByteArray(8) { index -> index.toByte() })
-        it.beginReplay()
+        it.finishWriting()
         RandomAccessFile(folder.listFiles()!!.single(), "rw").use { file -> file.setLength(physicalSize) }
         assertThrows(IOException::class.java) { it.read(ByteArray(16)) }
       }
@@ -77,5 +77,24 @@ class ReaderPcmBufferTest {
     assertTrue(folder.listFiles().orEmpty().isEmpty())
     val file = temporary.newFile()
     assertThrows(IOException::class.java) { FileReaderPcmBuffer(file) }
+  }
+
+  @Test fun growingReplayDistinguishesTemporaryUnderrunFromSealedEof() {
+    val folder = temporary.newFolder()
+    FileReaderPcmBuffer(folder).use {
+      val bytes = ByteArray(8)
+      assertEquals(0, it.read(bytes))
+      it.write(byteArrayOf(1, 2))
+      assertEquals(2, it.read(bytes))
+      assertArrayEquals(byteArrayOf(1, 2), bytes.copyOf(2))
+      assertEquals(0, it.read(bytes))
+      it.write(byteArrayOf(3, 4, 5, 6))
+      it.finishWriting()
+      assertEquals(4, it.read(bytes))
+      assertArrayEquals(byteArrayOf(3, 4, 5, 6), bytes.copyOf(4))
+      assertEquals(-1, it.read(bytes))
+      assertThrows(IllegalStateException::class.java) { it.write(byteArrayOf(7, 8)) }
+    }
+    assertTrue(folder.listFiles().orEmpty().isEmpty())
   }
 }
